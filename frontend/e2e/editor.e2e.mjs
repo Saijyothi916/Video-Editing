@@ -1,7 +1,7 @@
 // End-to-end test of the real app in Chromium: create a project, import a clip, check the
 // exact-frame preview, run the AI assistant, edit on the timeline, undo, and export an MP4.
 //
-//   node e2e/editor.e2e.mjs [baseUrl] [mediaFile] [screenshotDir]
+//   [STUDIO_PASSWORD=…] node e2e/editor.e2e.mjs [baseUrl] [mediaFile] [screenshotDir]
 //
 // Needs the backend running with the built frontend (./run.sh) and Playwright installed.
 import { createRequire } from "node:module";
@@ -19,7 +19,10 @@ fs.mkdirSync(shots, { recursive: true });
 
 const step = (m) => console.log(`• ${m}`);
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// Set STUDIO_USER / STUDIO_PASSWORD when testing a password-protected deployment.
+const httpCredentials = process.env.STUDIO_PASSWORD
+  ? { username: process.env.STUDIO_USER || "studio", password: process.env.STUDIO_PASSWORD } : undefined;
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, httpCredentials });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));

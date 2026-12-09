@@ -1,0 +1,16 @@
+# docker compose up -d   →  http://localhost:8000  (user "studio", password below)
+services:
+  reel-studio:
+    build: .
+    image: ghcr.io/saijyothi916/video-editing:latest
+    ports:
+      - "8000:8000"
+    environment:
+      STUDIO_PASSWORD: ${STUDIO_PASSWORD:?Set STUDIO_PASSWORD in a .env file or the shell}
+      STUDIO_WHISPER_MODEL: ${STUDIO_WHISPER_MODEL:-small}   # medium / large-v3 for better Telugu
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}               # optional: Claude plans the AI assistant
+    volumes:
+      - reel-data:/data
+    restart: unless-stopped
+volumes:
+  reel-data:

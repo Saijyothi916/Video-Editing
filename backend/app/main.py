@@ -1,11 +1,13 @@
-"""Reel Studio API (FastAPI). Run: uvicorn app.main:app --port 8000 (from studio/backend)."""
+"""Reel Studio API (FastAPI). Run: uvicorn app.main:app --port 8000 (from backend/)."""
 from __future__ import annotations
 
+import base64
+import secrets
 import shutil
 import time
 from pathlib import Path
 
-from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -17,7 +19,8 @@ from .audio.enhance import PRESETS as AUDIO_PRESETS
 from .captions.ass import CAPTION_PRESETS, STICKER_LABELS
 from .captions.fonts import FONTS
 from .captions.transcribe import MODEL_SIZES
-from .config import FONTS_DIR, FRONTEND_DIST, WHISPER_MODEL, hw_encoders, rnnoise_available
+from .config import (FONTS_DIR, FRONTEND_DIST, MAX_UPLOAD_MB, STUDIO_PASSWORD, STUDIO_USER, WHISPER_MODEL,
+                     hw_encoders, rnnoise_available)
 from .media.ingest import AUDIO_EXT, IMAGE_EXT, VIDEO_EXT, ingest, save_upload
 from .render import export as exporter
 from .render.graph import TRANSITIONS
@@ -28,6 +31,36 @@ from .vision.luts import LOOKS
 app = FastAPI(title="Reel Studio", version="1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
+
+
+def _authorized(header: str) -> bool:
+    if not header.startswith("Basic "):
+        return False
+    try:
+        user, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+    except Exception:
+        return False
+    return secrets.compare_digest(user.encode(), STUDIO_USER.encode()) & \
+        secrets.compare_digest(pw.encode(), STUDIO_PASSWORD.encode())
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    """Password protection (when STUDIO_PASSWORD is set) and an upload size limit."""
+    if STUDIO_PASSWORD and request.url.path != "/healthz" \
+            and not _authorized(request.headers.get("authorization", "")):
+        return Response("Sign in required", status_code=401,
+                        headers={"WWW-Authenticate": 'Basic realm="Reel Studio", charset="UTF-8"'})
+    size = request.headers.get("content-length")
+    if size and size.isdigit() and int(size) > MAX_UPLOAD_MB * 1024 * 1024:
+        return JSONResponse({"detail": f"File too large (limit {MAX_UPLOAD_MB} MB)"}, status_code=413)
+    return await call_next(request)
+
+
+@app.get("/healthz")
+def healthz():
+    """Unauthenticated liveness check for hosting platforms."""
+    return {"ok": True}
 
 
 def _project_or_404(pid: str) -> dict:

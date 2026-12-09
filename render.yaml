@@ -1,0 +1,19 @@
+# Render.com Blueprint: New → Blueprint → pick this repository.
+# Needs a paid instance (video work needs ≥2 GB RAM) and a persistent disk for projects.
+services:
+  - type: web
+    name: reel-studio
+    runtime: docker
+    plan: standard            # 2 GB RAM / 1 CPU. "pro" (4 GB / 2 CPU) renders about twice as fast
+    healthCheckPath: /healthz
+    disk:
+      name: reel-data
+      mountPath: /data
+      sizeGB: 20
+    envVars:
+      - key: STUDIO_PASSWORD
+        generateValue: true   # shown in the Render dashboard → Environment
+      - key: STUDIO_WHISPER_MODEL
+        value: small
+      - key: ANTHROPIC_API_KEY
+        sync: false           # optional; set in the dashboard to let Claude plan AI edits

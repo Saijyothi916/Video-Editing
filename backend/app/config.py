@@ -32,6 +32,12 @@ WHISPER_DEVICE = os.environ.get("STUDIO_WHISPER_DEVICE", "auto")  # auto | cpu |
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 ASSISTANT_MODEL = os.environ.get("STUDIO_ASSISTANT_MODEL", "claude-opus-5-5")
 
+# Hosting. When STUDIO_PASSWORD is set, every page and API call needs HTTP Basic auth
+# (user STUDIO_USER, default "studio"). Always set it before exposing the app to a network.
+STUDIO_USER = os.environ.get("STUDIO_USER", "studio")
+STUDIO_PASSWORD = os.environ.get("STUDIO_PASSWORD", "")
+MAX_UPLOAD_MB = int(os.environ.get("STUDIO_MAX_UPLOAD_MB", "2000"))
+
 for d in (PROJECTS_DIR, MODELS_DIR):
     d.mkdir(parents=True, exist_ok=True)
 

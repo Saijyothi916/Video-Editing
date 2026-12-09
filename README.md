@@ -34,6 +34,17 @@ Options:
 Your original files are never modified. The browser previews light proxies, and exports always
 read the full-quality originals.
 
+## Sharing it with others (no Claude Code needed)
+
+Run it as a Docker container on a computer on your network, on Render.com, or on your own
+server. People then use it from a web browser with a shared password. Step-by-step guide:
+**[DEPLOY.md](DEPLOY.md)**.
+
+```bash
+docker run -d -p 8000:8000 -e STUDIO_PASSWORD=choose-a-password -v reel-data:/data \
+  ghcr.io/saijyothi916/video-editing:latest
+```
+
 ## How the preview works
 
 - **Playing:** the preview plays the proxy videos. Colour, captions, text and stickers are
