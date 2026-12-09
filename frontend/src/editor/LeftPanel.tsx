@@ -1,0 +1,44 @@
+import { useState } from "react";
+import AssistantPanel from "./panels/AssistantPanel";
+import AudioPanel from "./panels/AudioPanel";
+import CaptionsPanel from "./panels/CaptionsPanel";
+import EnhancePanel from "./panels/EnhancePanel";
+import { EffectsPanel, StickersPanel, TextPanel } from "./panels/GraphicsPanels";
+import MediaPanel from "./panels/MediaPanel";
+
+const TABS = [
+  ["ai", "✦", "AI"],
+  ["media", "▣", "Media"],
+  ["captions", "CC", "Captions"],
+  ["text", "T", "Text"],
+  ["stickers", "★", "Stickers"],
+  ["effects", "◎", "Effects"],
+  ["enhance", "☀", "Enhance"],
+  ["audio", "♫", "Audio"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+export default function LeftPanel({ onImport, uploads }: { onImport: (f: FileList | File[]) => void; uploads: { name: string; f: number }[] }) {
+  const [tab, setTab] = useState<Tab>("media");
+  return (
+    <div className="leftpanel">
+      <nav className="rail">
+        {TABS.map(([k, icon, label]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} data-testid={`tab-${k}`} title={label}>
+            <span className="ri">{icon}</span><span className="rl">{label}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="panel">
+        {tab === "ai" && <AssistantPanel />}
+        {tab === "media" && <MediaPanel onImport={onImport} uploads={uploads} />}
+        {tab === "captions" && <CaptionsPanel />}
+        {tab === "text" && <TextPanel />}
+        {tab === "stickers" && <StickersPanel />}
+        {tab === "effects" && <EffectsPanel />}
+        {tab === "enhance" && <EnhancePanel />}
+        {tab === "audio" && <AudioPanel />}
+      </div>
+    </div>
+  );
+}

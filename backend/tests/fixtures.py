@@ -1,0 +1,76 @@
+"""Generate deterministic test media with ffmpeg + espeak-ng.
+
+talk.mp4   1280x720 30fps: a real face (tests/assets/face.jpg) placed off-centre and
+           tilted 4°, with synthetic speech containing long pauses and background hiss.
+music.wav  20 s two-tone bed.
+green.mp4  green-screen clip with a moving box (for chroma key).
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+FACE = Path(__file__).resolve().parent / "assets" / "face.jpg"  # 180x320 face tile
+OUT = Path(__file__).resolve().parent / "media"
+
+SCRIPT = [
+    "Hello everyone. Today I will show you three simple tips to grow your Instagram.",
+    "First, post consistently every single day.",
+    "Second, use captions on every video. Captions keep people watching.",
+]
+
+
+def _run(args):
+    subprocess.run(args, check=True, capture_output=True)
+
+
+def build(force: bool = False) -> dict:
+    OUT.mkdir(exist_ok=True)
+    talk = OUT / "talk.mp4"
+    if force or not talk.is_file():
+        parts = []
+        for i, line in enumerate(SCRIPT):
+            p = OUT / f"line{i}.wav"
+            _run(["espeak-ng", "-s", "150", "-w", str(p), line])
+            parts.append(p)
+        # speech with 1.6 s pauses between sentences + hiss
+        inputs, filt = [], []
+        for i, p in enumerate(parts):
+            inputs += ["-i", str(p)]
+            filt.append(f"[{i}:a]aresample=48000,apad=pad_dur=1.6[s{i}]")
+        n = len(parts)
+        filt.append("".join(f"[s{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1,volume=1.6[sp]")
+        filt.append("anoisesrc=color=pink:amplitude=0.012:r=48000[nz]")
+        filt.append("[sp][nz]amix=inputs=2:duration=first:normalize=0,aformat=channel_layouts=stereo[a]")
+        _run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(filt), "-map", "[a]",
+              str(OUT / "speech.wav")])
+        dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                    str(OUT / "speech.wav")], capture_output=True, text=True).stdout)
+        # face tile (column 4, row 1 of the preview grid), off-centre, tilted, gentle handheld drift
+        vf = ("[0:v]scale=405:720,setsar=1[face];"
+              "color=c=0x6b5a48:s=1280x720:r=30[bg];"
+              "[bg][face]overlay=x=760:y=0,rotate=4*PI/180:c=0x6b5a48,"
+              "crop=1240:700:20+8*sin(t*3):10+5*cos(t*2.3),scale=1280:720,format=yuv420p[v]")
+        _run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", "30", "-i", str(FACE),
+              "-i", str(OUT / "speech.wav"), "-filter_complex", vf, "-map", "[v]", "-map", "1:a",
+              "-t", f"{dur:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac",
+              "-b:a", "192k", str(talk)])
+        for p in parts:
+            p.unlink(missing_ok=True)
+    music = OUT / "music.wav"
+    if force or not music.is_file():
+        _run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+              "aevalsrc='0.3*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*0.5*t))|0.3*sin(2*PI*330*t)':s=48000:d=20",
+              str(music)])
+    green = OUT / "green.mp4"
+    if force or not green.is_file():
+        _run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x00d000:s=640x360:r=30:d=4",
+              "-vf", "drawbox=x='100+40*t':y=100:w=160:h=160:color=red:t=fill,format=yuv420p",
+              "-c:v", "libx264", "-preset", "veryfast", str(green)])
+    return {"talk": talk, "music": music, "green": green, "speech": OUT / "speech.wav"}
+
+
+if __name__ == "__main__":
+    print(build(force=True))
+    assert shutil.which("espeak-ng")

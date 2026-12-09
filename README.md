@@ -1,0 +1,183 @@
+# Reel Studio
+
+A local-first AI video editor for Instagram Reels, YouTube Shorts and YouTube. All video, audio
+and AI processing runs on your own machine using FFmpeg and local models. The only optional
+cloud call is the Claude planner for the AI assistant, and it is used only if you set an API key.
+
+![Editor](docs/editor.png)
+
+- **Editor:** React 18 + Vite + TypeScript, in the browser.
+- **Engine:** Python FastAPI backend that compiles your project into one FFmpeg filter graph.
+- **Architecture, stack and folder layout:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Quick start
+
+```bash
+git clone https://github.com/Saijyothi916/video-editing && cd video-editing
+./setup.sh              # Python deps, builds the UI. Add --rnnoise for the AI noise model
+./run.sh                # open http://localhost:8000
+```
+
+You need Python 3.10+, Node 18+ and FFmpeg 5+ built with libx264, libass and vid.stab. Most
+distro and Homebrew builds include these, and `setup.sh` warns if they are missing. On Linux,
+the background effects (MediaPipe) also need `libegl1 libgles2` from your package manager.
+
+Options:
+
+| Environment variable | Effect |
+|---|---|
+| `STUDIO_WHISPER_MODEL=medium` | Bigger speech model (default `small`). Use `medium` or `large-v3` for Telugu. |
+| `ANTHROPIC_API_KEY=…` | The assistant plans edits with Claude (`claude-opus-5-5`). Without a key it uses the offline planner. |
+| `STUDIO_DATA=/path` | Where projects, caches and downloaded models live (default `data/`). |
+| `./run.sh --dev` | API with auto-reload plus the Vite dev server on :5173. |
+
+Your original files are never modified. The browser previews light proxies, and exports always
+read the full-quality originals.
+
+## How the preview works
+
+- **Playing:** the preview plays the proxy videos. Colour, captions, text and stickers are
+  approximated in the browser, and transitions show as cuts. The badge says **Live preview**.
+- **Paused (default):** the server renders the exact frame through the same FFmpeg graph used
+  for export, and the badge turns green: **● Exact render**. What you see then is what you get.
+
+## Features: how each one works
+
+"Local" means it runs on your machine and needs no account or network. Models are downloaded
+once on first use.
+
+### 1. Editing
+
+| Feature | How it works | Library | Local/API | Limitations |
+|---|---|---|---|---|
+| Import | Upload, then `ffprobe` (rotation-aware), a ≤1280 px H.264 proxy, a thumbnail sprite and waveform peaks | FFmpeg | Local | Large files take a while to upload and transcode; a progress bar shows it |
+| Trim, split, delete, duplicate, reorder, merge | Edits the project JSON. Main track is magnetic (clips butt together); drag edges to trim; `S` splits; drag to reorder | React | Local | No ripple editing on the free tracks |
+| Remove pauses / silences | RMS energy per 20 ms with an adaptive threshold (10th/90th percentile). Quiet stretches ≥0.45 s are cut, keeping 0.1 s padding | NumPy, FFmpeg decode | Local | Works on loudness, so steady loud background noise can hide pauses. Use voice cleanup first |
+| Transitions | 19 FFmpeg `xfade` types plus `acrossfade`. "Smart" mode uses the chosen type between scenes and a 0.12 s dissolve on jump cuts | FFmpeg | Local | Shown as cuts in live playback; exact when paused or exported |
+| Speed | `setpts` + `atempo` chain (pitch preserved), 0.25–4× | FFmpeg | Local | No speed ramps (constant speed per clip) |
+| Crop, resize, rotate, flip, reposition | Crop → 90° turns → fine rotation → fill / fit / custom scale and position | FFmpeg | Local | — |
+| 9:16, 16:9, 1:1, 4:5 | Canvas presets. "Fit" clips get a blurred-video or colour background | FFmpeg | Local | — |
+| Overlay / B-roll / picture-in-picture | Second video track composited with `overlay` (custom scale and position, optional chroma key) | FFmpeg | Local | One overlay layer |
+| Undo/redo, autosave | Snapshot history (120 steps; slider drags merge into one step) and debounced save | React | Local | History is per browser session |
+
+### 2. AI enhancement (natural, no face or body changes)
+
+| Feature | How it works | Library / model | Local/API | Limitations |
+|---|---|---|---|---|
+| Auto colour and light | Samples 16 frames: per-channel black/white points (levels), grey-world white balance, low-light and denoise suggestions | OpenCV, NumPy → FFmpeg `colorlevels` | Local | Statistics per clip, not per shot. Very stylised footage can be over-corrected; the toggle undoes it |
+| Brightness, contrast, highlights, shadows, temperature, tint, saturation | `eq`, `curves`, `colortemperature`, `colorbalance` | FFmpeg | Local | — |
+| Natural skin tone | Small saturation and hue pull on reds/yellows only | FFmpeg `huesaturation` | Local | Not face-aware: other skin-coloured objects are affected slightly |
+| Denoise, sharpen, low-light | `hqdn3d`, contrast-adaptive sharpen `cas`, exposure lift | FFmpeg | Local | Classical filters, not neural |
+| DSLR, cinematic and other looks | 33³ 3D LUTs generated locally (S-curve, highlight roll-off, split toning) with a skin-tone protection mask, applied with `lut3d` | NumPy, FFmpeg | Local | Looks are fixed recipes with an intensity slider, not learned from reference images |
+| Stabilise | Two-pass vid.stab (detect, then transform with optimal zoom), cached per clip | FFmpeg libvidstab | Local | Strong shake causes some zoom-in. Processing is about real time |
+| Straighten tilt | Strong scene lines (Canny + Hough) give the camera roll. The eye line from face landmarks is the fallback. Rotation auto-zooms so no corners show | OpenCV, YuNet face detector | Local | Needs straight lines (walls, doors) or a visible face. Very dark scenes may not be detected |
+| Posture and framing | Face track (4 fps) → crop and zoom so your eyes sit at about 38% of the height, centred | YuNet (OpenCV) | Local | Only straightens and reframes. It never warps the body or changes proportions, by design |
+
+### 3. Animated captions
+
+| Feature | How it works | Library / model | Local/API | Limitations |
+|---|---|---|---|---|
+| Auto captions | Whisper with word timestamps and VAD. Words are stored in source time, so cuts and speed changes stay in sync | faster-whisper (CTranslate2) | Local (model downloads once) | `small` is fast but weaker on Telugu. Use `medium`/`large-v3` for Telugu (slower on CPU) |
+| English + Telugu | Language auto-detect or forced. Telugu renders with Noto Sans Telugu (complex shaping via libass/HarfBuzz) | Whisper, libass | Local | Telugu accuracy depends on the model size and audio quality |
+| Word-by-word, karaoke, pop, bounce, slide, fade, typewriter | Per-word ASS events with `\t` animation tags and `\kf` karaoke sweeps | libass via FFmpeg `ass` | Local | — |
+| Keyword highlight | Score = meaning (stop-words in EN/TE, rarity, numbers) + vocal emphasis (loudness vs neighbours) | NumPy | Local | Heuristic, not a language model. Click ★ in the transcript to change picks |
+| Manual correction | Transcript editor: edit text, toggle highlight, delete words. Low-confidence words are underlined | React | Local | Re-transcribing replaces manual edits |
+| Styling | 8 presets (creator, karaoke, bounce, pill, minimal, subtitle, neon, typewriter) plus font, size, colours, outline, shadow, box/pill background, position, words per line | libass | Local | 9 bundled fonts (OFL) |
+
+### 4. Text and motion graphics
+
+| Feature | How it works | Local/API | Limitations |
+|---|---|---|---|
+| Titles, lower thirds, pop-ups, callouts, intro and outro cards | ASS vector shapes and text with in/out animations (pop, bounce, slide, fade, zoom, typewriter), direction, speed, duration and emphasis (pulse, float, wiggle) | Local | Text graphics are approximate in live playback and exact when paused |
+| Floating keywords above your head | The face track gives the head top. The text is placed above it and averaged over its time on screen | Local | Follows the average head position during each keyword, not frame by frame |
+| Arrows, pointers, stickers | 14 vector shapes drawn as ASS paths (arrow, pointer, star, burst, heart, check, bell…) with pop, bounce, slide, spin, pulse and point animations | Local | Vector shapes only, no animated GIF or Lottie import |
+| Zoom in/out, punch-ins, shake, flash | `perspective` with per-frame expressions on enable windows; `eq` flash | Local | — |
+
+### 5. Audio
+
+| Feature | How it works | Library | Local/API | Limitations |
+|---|---|---|---|---|
+| AI noise cancellation | RNNoise neural denoiser (`arnndn`) | FFmpeg + RNNoise model (`setup.sh --rnnoise`) | Local | Without the model, "AI" falls back to strong spectral denoise |
+| Background noise removal | Spectral (`afftdn`) and non-local-means (`anlmdn`) denoise, plus a high-pass filter | FFmpeg | Local | Strong settings can sound slightly processed |
+| Echo / reverb reduction | Downward expander on room tails plus a low-mid dip | FFmpeg | Local | **Not neural de-reverb.** Helps mild room echo; heavy reverb remains |
+| Voice clarity, EQ, de-esser, compressor | Presence/air lift and mud cut, 5-band EQ, `deesser`, `acompressor` | FFmpeg | Local | Timbre and pitch are never changed |
+| Loudness normalisation | Two-pass EBU R128 `loudnorm` to −14 LUFS (adjustable), −1 dBTP | FFmpeg | Local | — |
+| Background music, ducking, fades | Music track with fades. `sidechaincompress` dips music under speech | FFmpeg | Local | No built-in music library: bring your own tracks |
+
+### 6. Background and VFX (all optional; your background is never removed automatically)
+
+| Feature | How it works | Library / model | Local/API | Limitations |
+|---|---|---|---|---|
+| Background blur (portrait look) | Per-frame person mask → guided-filter edge refinement → temporal smoothing → blurred background composite. Your pixels are untouched | MediaPipe Selfie Segmenter | Local | Processing takes about 1–3× real time on CPU (cached). Hair edges are soft |
+| Replace with colour or image | Same mask, composited over a colour or image | MediaPipe | Local | As above |
+| Dim background (soft spotlight) | Same mask. The background is darkened and slightly softened | MediaPipe | Local | As above |
+| Green screen | `chromakey` + despill over a colour or image, or transparent on the overlay track | FFmpeg | Local | Needs evenly lit green or blue |
+| Glow, vignette, film grain | `gblur` + screen blend, `vignette`, `noise` | FFmpeg | Local | — |
+
+### 7. AI assistant
+
+You type an instruction, for example "Make my video look professional" or "Add animated Telugu
+captions and highlight important words above my head". The planner turns it into a list of the
+same operations the buttons use (`remove_silences`, `add_captions`, `straighten`, `reframe`,
+`set_look`, `audio_preset`, `add_transitions`…). The server then runs them as one job. The plan
+is shown before or while it runs, and Ctrl+Z undoes all of it.
+
+- **Offline planner (default):** keyword and regex understanding of the common requests,
+  including all the examples in this README. Local.
+- **Claude planner:** used when `ANTHROPIC_API_KEY` is set. Only the instruction and a short
+  project summary (clip count, duration, settings; no media) are sent to the Anthropic API.
+  Structured output is validated against the operation list. On any error it falls back to the
+  offline planner.
+- **Limitation:** the assistant can only do what the operations can do. It doesn't generate
+  footage, music or new visuals.
+
+### 8. Timeline
+
+Seven tracks: Video (magnetic), Overlay, Music, Captions, Text, Stickers and Effects. You get
+drag-and-drop from the media bin, move, trim, snapping, zoom (slider or Ctrl+wheel), playhead
+scrubbing, thumbnails and waveforms, and per-track mute, hide and lock. Shortcuts: Space,
+S, Del, Ctrl+D, Ctrl+Z, Ctrl+Shift+Z, ←/→ (Shift for 1 s), Home/End.
+
+### 9. Export
+
+| | |
+|---|---|
+| Presets | Instagram Reel 1080×1920 30 fps · YouTube Shorts 1080×1920 60 fps · YouTube 1920×1080 · Square 1080×1080 · Custom |
+| Resolution | 720p, 1080p. 4K only when the source is at least 1440p (upscaling is refused) |
+| Format | MP4, H.264 High, BT.709 tags, AAC 320 kbps 48 kHz, faststart |
+| Encoder | NVENC, Quick Sync or VideoToolbox when the machine has them (detected by a test encode), otherwise libx264. Falls back to the CPU if the GPU encode fails |
+
+## Tests
+
+```bash
+cd backend && python3 -m pytest tests -q       # unit, media and API tests (real renders)
+./run.sh &                               # then, with Playwright installed:
+cd frontend && node e2e/editor.e2e.mjs         # browser end-to-end test
+```
+
+The pytest suite generates its own footage with FFmpeg and espeak-ng: a real face, tilted 4°,
+off-centre, with synthetic speech, long pauses and hiss. On that footage it checks that:
+
+- ingest produces its outputs;
+- pause removal shortens the video and captions stay in sync;
+- Whisper recognises the script;
+- every caption preset and every text, sticker and Telugu graphic draws pixels;
+- tilt is measured within ±1° and reframing centres the face;
+- chroma key and the segmentation bakes (blur, dim) and stabilisation work;
+- every voice preset renders and loudness lands at −14 LUFS;
+- every export preset has the right size, fps and duration;
+- all 19 transitions compile, and transitions, speed, overlays and effects together keep exact timing;
+- the planner understands each example instruction;
+- the HTTP API works end to end.
+
+The browser test drives the real UI: it creates a project, imports a clip, checks playback,
+splits and undoes, runs the assistant, adds a title and exports a 1080×1920 MP4.
+
+## Known limitations (summary)
+
+- The live preview is approximate while playing. Pause to see the exact frame.
+- Rendering and Whisper run on the CPU unless CUDA (Whisper) or a GPU encoder is present.
+  Segmentation and stabilisation are always CPU and are cached per clip.
+- Echo reduction is classical DSP, not a neural de-reverb.
+- "Posture" means straightening and reframing only; bodies and faces are never reshaped.
+- Single user, local only: no cloud sync or collaboration.
