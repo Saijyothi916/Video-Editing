@@ -114,7 +114,8 @@ def test_chunking_respects_limits_and_sentences():
 
 def test_fonts_and_telugu():
     assert is_telugu("నమస్కారం") and not is_telugu("hello")
-    assert font_for("నమస్కారం", "Anton") == "Noto Sans Telugu"
+    assert font_for("నమస్కారం", "Inter") == "Noto Sans Telugu"
+    assert font_for("నమస్కారం", "Inter Black") == "Noto Sans Telugu Black"  # weight-matched
     assert text_width("HELLO", "Montserrat", 80) > text_width("HI", "Montserrat", 80) > 0
     assert text_width("W", "Montserrat", 80, True) > text_width("W", "Montserrat", 80, False)
 

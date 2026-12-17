@@ -152,7 +152,8 @@ def add_captions(ctx: Ctx, p: dict, language: str = "auto", style: str | None = 
 @op("set_caption_style", "Switch caption look.", {"style": f"one of {list(CAPTION_PRESETS)}"})
 def set_caption_style(ctx: Ctx, p: dict, style: str = "creator") -> dict:
     preset = CAPTION_PRESETS.get(style) or CAPTION_PRESETS["creator"]
-    p["captions"]["style"] = {**p["captions"]["style"], **preset, "preset": style if style in CAPTION_PRESETS else "creator"}
+    p["captions"]["style"] = {**p["captions"]["style"], "mode": "words", **preset,
+                              "preset": style if style in CAPTION_PRESETS else "creator"}
     if p["captions"].get("language") == "te":
         p["captions"]["style"]["uppercase"] = False
     ctx.log.append(f"Caption style: {p['captions']['style']['preset']}")
@@ -489,3 +490,7 @@ def run_ops(job, pid: str, project: dict, ops: list[dict]) -> dict:
 
 def describe_ops() -> list[dict]:
     return [{"op": k, "description": v["desc"], "params": v["params"]} for k, v in OPS.items()]
+
+
+# script-driven Reel operations register themselves into OPS
+from . import reel_ops, sql_reel  # noqa: E402,F401

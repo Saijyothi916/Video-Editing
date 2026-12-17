@@ -33,6 +33,8 @@ class ClipGeom:
     off_y: float
     canvas_w: int
     canvas_h: int
+    panel_y: float = 0.0  # "panel" mode: the clip fills only a horizontal band of the canvas
+    panel_h: float = 0.0
 
     def norm_src_to_stage2(self, u: float, v: float) -> tuple[float, float]:
         l, t, r, b = self.crop
@@ -54,6 +56,8 @@ class ClipGeom:
         u2, v2 = self.norm_src_to_stage2(u, v)
         if self.mode == "fill":
             return u2 * self.scaled_w - self.off_x, v2 * self.scaled_h - self.off_y
+        if self.mode == "panel":
+            return u2 * self.scaled_w - self.off_x, v2 * self.scaled_h - self.off_y + self.panel_y
         return self.off_x + u2 * self.scaled_w, self.off_y + v2 * self.scaled_h
 
     def scale_factor(self) -> float:
@@ -79,18 +83,23 @@ def clip_geometry(clip: dict, asset: dict, W: int, H: int) -> ClipGeom:
         zoom = max(math.cos(a) + (h1 / w1) * math.sin(a), math.cos(a) + (w1 / h1) * math.sin(a))
     w2, h2 = w1 / zoom, h1 / zoom
     mode = tr.get("fit", "fill")
-    if mode == "fill":
+    if mode in ("fill", "panel"):
+        # panel: cover a full-width band (e.g. the top 40% of a split-screen layout)
+        pn = tr.get("panel") or {}
+        py = even(H * max(0.0, min(0.9, float(pn.get("y", 0.0))))) if mode == "panel" else 0
+        ph = even(H * max(0.1, min(1.0, float(pn.get("h", 0.4))))) if mode == "panel" else H
+        ph = min(ph, H - py)
         rf = clip["enhance"].get("reframe") or {}
         z = max(1.0, float(rf.get("zoom") or 1.0))
-        s = max(W / w2, H / h2) * z
+        s = max(W / w2, ph / h2) * z
         scaled_w, scaled_h = even(w2 * s), even(h2 * s)
         g = ClipGeom(sw, sh, (l, t, r, b), quarter, residual, zoom, w1, h1, w2, h2, mode,
-                     scaled_w, scaled_h, 0, 0, W, H)
+                     scaled_w, scaled_h, 0, 0, W, H, float(py), float(ph))
         cx, cy = float(rf.get("cx", 0.5)), float(rf.get("cy", 0.5))
         if rf:
             cx, cy = g.norm_src_to_stage2(cx, cy)
         g.off_x = max(0.0, min(scaled_w - W, cx * scaled_w - W / 2))
-        g.off_y = max(0.0, min(scaled_h - H, cy * scaled_h - H / 2))
+        g.off_y = max(0.0, min(scaled_h - ph, cy * scaled_h - ph / 2))
         g.off_x, g.off_y = float(int(g.off_x)), float(int(g.off_y))
         return g
     s = min(W / w2, H / h2)

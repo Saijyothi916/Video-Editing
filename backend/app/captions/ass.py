@@ -42,6 +42,11 @@ CAPTION_PRESETS = {
              "hlColor": "#2EF2FF", "activeColor": "#2EF2FF", "highlightActive": True, "outline": 5,
              "outlineColor": "#0A0030", "shadow": 0, "bg": "none", "animation": "slide", "maxWords": 2,
              "maxChars": 16, "hlScale": 1.1, "lines": 1, "position": 0.66},
+    # SQL Reel workflow: script phrases, Inter weight 900, white with soft shadow, keywords amber
+    "sqlreel": {"font": "Inter Black", "bold": False, "size": 58, "uppercase": False, "color": "#FFFFFF",
+                "hlColor": "#FFB224", "activeColor": "#FFFFFF", "highlightActive": False, "outline": 0,
+                "outlineColor": "#000000", "shadow": 3, "bg": "none", "animation": "phrase", "mode": "phrases",
+                "maxWords": 40, "maxChars": 90, "hlScale": 1.0, "lines": 2, "position": 0.865},
     "typewriter": {"font": "Space Mono", "bold": True, "size": 58, "uppercase": False, "color": "#FFFFFF",
                    "hlColor": "#FF5C5C", "activeColor": "#FFFFFF", "highlightActive": False, "outline": 0,
                    "outlineColor": "#000000", "shadow": 0, "bg": "box", "bgColor": "#111111", "bgOpacity": 0.8,
@@ -168,6 +173,11 @@ class AssDoc:
 
 def font_tags(family: str, size: float, bold: bool, color: str, outline: float, outline_color: str,
               shadow: float, alpha: str = "&H00&") -> str:
+    if outline <= 0 and shadow > 0:
+        # soft shadow: a wide, translucent, blurred border plus a soft drop shadow. libass
+        # blurs only the border/shadow when a border exists, so the letters stay crisp.
+        return (f"\\fn{family}\\fs{size:.0f}\\b{1 if bold else 0}\\1c{ass_color(color)}\\1a{alpha}"
+                f"\\3c&H000000&\\3a&HA0&\\bord{shadow * 1.2:.1f}\\4c&H000000&\\4a&H80&\\shad{shadow:.1f}\\blur{shadow * 1.3:.1f}")
     return (f"\\fn{family}\\fs{size:.0f}\\b{1 if bold else 0}\\1c{ass_color(color)}\\1a{alpha}"
             f"\\3c{ass_color(outline_color)}\\bord{outline:.1f}\\4c&H000000&\\4a&H70&\\shad{shadow:.1f}")
 
@@ -175,16 +185,25 @@ def font_tags(family: str, size: float, bold: bool, color: str, outline: float, 
 # ---------------------------------------------------------------- captions
 
 def chunk_words(words: list[dict], style: dict) -> list[list[dict]]:
+    """Group words into on-screen caption chunks.
+
+    Script captions (words carrying "br" phrase marks, style mode "phrases") break only at
+    the script's phrase ends; speech captions break on size, punctuation and pauses."""
     chunks: list[list[dict]] = []
     cur: list[dict] = []
     max_w, max_c = int(style.get("maxWords") or 3), int(style.get("maxChars") or 22)
+    phrases = style.get("mode") == "phrases" and any("br" in w for w in words)
     for w in words:
         if cur:
             gap = w["start"] - cur[-1]["end"]
-            chars = sum(len(x["text"]) + 1 for x in cur) + len(w["text"])
-            punct = cur[-1]["text"].rstrip()[-1:] in ".?!,;:" if cur[-1]["text"].strip() else False
-            if gap > 0.6 or len(cur) >= max_w or (chars > max_c and len(cur) >= 1) or (punct and len(cur) >= 2) \
-                    or (cur[-1]["text"].rstrip()[-1:] in ".?!"):
+            if phrases:
+                brk = bool(cur[-1].get("br")) or gap > 1.5
+            else:
+                chars = sum(len(x["text"]) + 1 for x in cur) + len(w["text"])
+                last = cur[-1]["text"].rstrip()[-1:]
+                brk = gap > 0.6 or len(cur) >= max_w or chars > max_c or (last in ".?!,;:" and len(cur) >= 2) \
+                    or last in ".?!"
+            if brk:
                 chunks.append(cur)
                 cur = []
         cur.append(w)
@@ -288,6 +307,9 @@ def caption_events(doc: AssDoc, project: dict, placed_clips: list[Placed]) -> No
                 doc.add(2, c_start, c_end,
                         f"{{\\an5\\pos({x:.1f},{y:.1f}){font_tags(fam, size, bold, fill, outline, oc, shadow)}"
                         f"\\2c{ass_color(color)}\\fad(100,60)\\k{delay}\\kf{dur}}}{txt}")
+                continue
+            if anim == "phrase":  # whole phrase fades in together, no per-word animation
+                doc.add(3, c_start, c_end, f"{{\\an5\\pos({x:.1f},{y:.1f}){tags}\\fad(120,90)}}{txt}")
                 continue
             appear = w["start"] if anim in ("pop", "bounce", "slide", "fade", "typewriter") else c_start
             appear = max(c_start, min(appear, act_end - 0.02))

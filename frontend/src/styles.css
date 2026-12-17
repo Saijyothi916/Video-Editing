@@ -338,3 +338,31 @@ kbd { background: var(--panel2); border: 1px solid var(--line2); border-radius: 
   .tl-heads { width: 74px; }
   .tl-head .ico { display: none; }
 }
+
+/* ---------------------------------------------------------------- SQL Reel */
+.sqlreel .mono-area { width: 100%; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.table-edit { display: flex; flex-direction: column; gap: 4px; }
+.table-edit .row { display: flex; gap: 6px; }
+.table-edit .row input { flex: 1; }
+.mini-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
+.mini-grid th, .mini-grid td { border: 1px solid var(--line2); padding: 2px 6px; text-align: left; }
+.mini-grid th { background: var(--panel2); }
+.events, .script-lines, .retakes { display: flex; flex-direction: column; gap: 4px; }
+.ev-row, .sl, .rt { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.ev-row .lbl { flex: 1; color: #c4c4d6; }
+.ev-row button, .sl button, .rt button { padding: 2px 6px; font-size: 11px; }
+.sl span, .rt span { flex: 1; min-width: 0; }
+.sl.card span { color: var(--warn); }
+.tc { font-variant-numeric: tabular-nums; }
+.review-img { width: 100%; border-radius: 8px; margin-top: 6px; }
+.wb-placeholder { position: absolute; left: 0; right: 0; background: #1e1f24; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #8b8ba3; z-index: 15; }
+.wb-placeholder span { font-size: 56px; font-weight: 700; color: #c9ccd3; }
+.wb-placeholder small { font-size: 34px; }
+.preview-modal { background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.preview-modal video { max-height: 78vh; max-width: 90vw; border-radius: 8px; background: #000; }
+.qc { border: 1px solid #1e5a46; border-radius: 10px; padding: 8px 12px; background: var(--bg2); }
+.qc.warn { border-color: #7a6418; } .qc.fail { border-color: #6b2236; }
+.qc ul { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.qc li span { display: inline-block; width: 16px; font-weight: 700; }
+.qc li.ok span { color: var(--ok); } .qc li.warn span { color: var(--warn); } .qc li.fail span { color: var(--bad); }
+.asset-actions a.button { padding: 3px 7px; font-size: 11px; border: 1px solid var(--line2); border-radius: 8px; color: inherit; background: var(--panel2); }

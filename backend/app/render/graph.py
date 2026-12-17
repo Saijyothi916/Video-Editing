@@ -131,6 +131,10 @@ def _video_clip(g: Graph, clip: dict, asset: dict, idx: int, dur: float, W: int,
     if geo.mode == "fill":
         g.filters.append(f"[{src}]scale={geo.scaled_w}:{geo.scaled_h}:flags={flags},"
                          f"crop={W}:{H}:{int(geo.off_x)}:{int(geo.off_y)},setsar=1[{out}]")
+    elif geo.mode == "panel":  # split-screen band; the rest of the canvas is covered by graphics
+        g.filters.append(f"[{src}]scale={geo.scaled_w}:{geo.scaled_h}:flags={flags},"
+                         f"crop={W}:{int(geo.panel_h)}:{int(geo.off_x)}:{int(geo.off_y)},"
+                         f"pad={W}:{H}:0:{int(geo.panel_y)}:color=0x15171c,setsar=1[{out}]")
     else:
         fg, bgsrc, bgl = g.label(tag + "fg"), g.label(tag + "bs"), g.label(tag + "bg")
         mode = (settings.get("bg") or {}).get("mode", "blur")
@@ -352,6 +356,21 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
                                  f":enable='between(t,{f(st)},{f(st + dur)})'[{nv}]")
                 vacc = nv
         src_proj = project.get("_source") or project
+        wbs = src_proj.get("workbench") or {}
+        if wbs.get("enabled") and (wbs.get("query") or wbs.get("question")) and H > W:
+            # Split-screen SQL Reel: the drawn Workbench goes over the video, under the captions
+            from . import workbench
+            t_off = float(sl["t0"]) if sl else 0.0
+            if total <= 3.0 / fps:  # single preview frame: draw just that frame
+                png = workbench.still(src_proj, t_off, W, H, cache)
+                widx = g.add_input(["-loop", "1", "-framerate", str(fps), "-t", f(total + 0.5), "-i", str(png)])
+            else:
+                mov = workbench.bake(src_proj, W, H, fps, cache, t_off, t_off + total)
+                widx = g.add_input(["-i", str(mov)])
+            nv = g.label("wb")
+            g.filters.append(f"[{widx}:v]format=rgba,setpts=PTS-STARTPTS[{nv}w];"
+                             f"[{vacc}][{nv}w]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[{nv}]")
+            vacc = nv
         ass_text = build_ass(src_proj, base_size[0], base_size[1])
         if "Dialogue:" in ass_text:
             h = hashlib.sha1(ass_text.encode()).hexdigest()[:12]

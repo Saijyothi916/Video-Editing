@@ -44,6 +44,8 @@ export default function MediaPanel({ onImport, uploads }: { onImport: (f: FileLi
                 <div className="asset-actions">
                   {a.kind !== "audio" && <button onClick={() => update((pp) => addAsset(pp, a, ed.catalog))} data-testid="add-to-timeline">＋ Timeline</button>}
                   {a.kind !== "audio" && <button onClick={() => update((pp) => addOverlay(pp, a, ed.catalog, time))} title="Picture-in-picture / B-roll at the playhead">＋ Overlay</button>}
+                  {a.kind === "video" && <a className="button" href={mediaUrl(p.id, a.id, "contact.jpg")} target="_blank" rel="noreferrer"
+                    title="12 frames with timestamps: check framing and light">Frames</a>}
                   {a.kind === "audio" && <button onClick={() => update((pp) => addAsset(pp, a, ed.catalog, 0))}>＋ Music</button>}
                   <button className="danger" title="Remove from project" onClick={async () => {
                     if (used.has(a.id) && !confirm("This media is used on the timeline. Remove it and its clips?")) return;

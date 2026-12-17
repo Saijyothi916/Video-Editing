@@ -30,7 +30,8 @@ export interface ColorSettings {
 }
 
 export interface Transform {
-  fit: "fill" | "fit" | "custom";
+  fit: "fill" | "fit" | "custom" | "panel";
+  panel?: { y: number; h: number };
   scale: number; x: number; y: number; rotation: number; flipH: boolean;
   crop: { l: number; t: number; r: number; b: number };
 }
@@ -88,6 +89,9 @@ export interface Project {
     stickers: Track<Sticker> & { items: Sticker[] };
     effects: Track<Effect> & { items: Effect[] };
   };
+  workbench: Workbench;
+  script?: { text?: string; lines?: ScriptLine[]; overrides?: Record<string, { text: string; spoken?: boolean; start?: number; end?: number }>; opening?: string[]; ending?: string[] };
+  review?: { retakes?: Retake[] };
   captions: { enabled: boolean; language: string; model: string | null; words: Word[]; style: CaptionStyle };
   audio: {
     voice: { denoise: string; dereverb: number; clarity: number; deess: boolean; compress: boolean; eq: number[]; volume: number };
@@ -95,6 +99,22 @@ export interface Project {
     duckAmount: number; fadeIn: number; fadeOut: number;
   };
 }
+
+export interface WbHighlight { kind: "column" | "keyword"; start: number; end: number; table?: number; column?: string; text?: string; chars?: [number, number]; label?: string | null }
+export interface Workbench {
+  enabled: boolean; split: number; grow: number; title: string; kicker: string; question: string; hook: string;
+  tables: { name: string; columns: string[]; rows: (string | number)[][] }[];
+  query: string; challenge: string; follow: string; handle: string; labels: Record<string, string>;
+  result: { columns: string[]; rows: (string | number)[][]; error: string | null } | null;
+  events: {
+    asset?: string; card_end?: number | null; type_start?: number | null; type_end?: number | null; execute?: number | null;
+    challenge?: number | null; outro?: number | null; tables?: (number | null)[]; keys?: [number, number][];
+    grow?: [number, number][]; highlights?: WbHighlight[];
+  };
+}
+export interface ScriptLine { text: string; tag: string | null; spoken: boolean; start: number | null; end: number | null }
+export interface Retake { type: "repeat" | "stretched" | "pause"; start: number; end: number; text: string; note: string; cut: [number, number] | null }
+export interface QcCheck { name: string; status: "ok" | "warn" | "fail"; detail: string }
 
 export interface Job {
   id: string; kind: string; project: string | null; label: string;

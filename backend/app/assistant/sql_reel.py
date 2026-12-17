@@ -1,0 +1,354 @@
+"""The SQL Interview Reel template: one operation that turns a talking-head recording plus
+a question, example tables and a query into the split-screen Workbench Reel.
+
+  * runs the query on the example tables (SQLite, in memory) to get the real result grid;
+  * times every Workbench event to the speech (English-mode transcript):
+      question card until the first table/SQL word, tables when named, columns highlighted
+      when spoken, query typed word-by-word as it is said, keyword boxes + labels while
+      explained (the Workbench grows), Execute when "execute/run/result" is said, the
+      challenge card, and the outro on "comment" (or the [outro] script line);
+  * layout: face in the top 40% (panel framed on the face, nothing over it), Workbench
+    below, face full screen with a slow push-in after the outro;
+  * natural look (no grade, denoise, sharpening or background effects: resize only),
+    the Reel voice chain, −14 LUFS / −1 dBTP, script captions in the caption band.
+
+Times are stored in source seconds of the recording (`events.asset`), so later trims keep
+everything in sync.
+"""
+from __future__ import annotations
+
+import copy
+import csv
+import io
+import re
+import sqlite3
+
+from ..captions import script as sc
+from ..render.timeline import layout, map_words, total_duration
+from ..render.workbench import DEFAULT_WORKBENCH
+from ..schema import DEFAULT_COLOR, make_item
+from .ops import Ctx, ensure_analysis, op, set_caption_style
+from . import reel_ops
+
+LABELS = {
+    "SELECT": "columns to show", "FROM": "which table", "WHERE": "filters rows", "GROUP BY": "one row per group",
+    "ORDER BY": "sorts the result", "HAVING": "filters groups", "SUM": "adds up each group", "COUNT": "counts rows",
+    "AVG": "average per group", "MIN": "smallest value", "MAX": "largest value", "JOIN": "matches rows from 2 tables",
+    "INNER JOIN": "only matching rows", "LEFT JOIN": "all left rows + matches", "ON": "the match condition",
+    "AS": "a new column name", "DISTINCT": "removes duplicates", "LIMIT": "first N rows",
+}
+# how a keyword may come out of an English-mode transcript
+SPOKEN = {"SUM": {"sum", "some"}, "COUNT": {"count"}, "AVG": {"average", "avg"}, "WHERE": {"where"},
+          "GROUP BY": {"group"}, "ORDER BY": {"order"}, "HAVING": {"having"}, "JOIN": {"join", "joined", "joins"},
+          "INNER JOIN": {"inner"}, "LEFT JOIN": {"left"}, "ON": set(), "SELECT": {"select"}, "FROM": set(),
+          "DISTINCT": {"distinct"}, "LIMIT": {"limit"}, "MAX": {"max", "maximum"}, "MIN": {"min", "minimum"}}
+EXECUTE_WORDS = {"execute", "executed", "run", "running", "result", "results", "output"}
+OUTRO_WORDS = {"comment", "comments"}
+
+
+# ------------------------------------------------------------------ tables + query
+
+def parse_table(name: str, text: str) -> dict:
+    """CSV (or tab/pipe separated) text → {"name", "columns", "rows"}; numbers become numbers."""
+    raw = (text or "").strip()
+    if not raw:
+        raise ValueError(f"Table {name or '?'} has no data")
+    delim = "\t" if "\t" in raw.splitlines()[0] else "|" if "|" in raw.splitlines()[0] else ","
+    rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(raw), delimiter=delim) if any(c.strip() for c in r)]
+    cols, body = rows[0], rows[1:]
+
+    def num(v: str):
+        try:
+            return int(v)
+        except ValueError:
+            try:
+                return float(v)
+            except ValueError:
+                return v
+    return {"name": name.strip(), "columns": cols, "rows": [[num(v) for v in r] + [""] * (len(cols) - len(r)) for r in body]}
+
+
+def run_query(tables: list[dict], query: str) -> dict:
+    """Execute the query on the example tables in an in-memory SQLite database."""
+    db = sqlite3.connect(":memory:")
+    try:
+        for t in tables:
+            cols = ", ".join(f'"{c}"' for c in t["columns"])
+            db.execute(f'CREATE TABLE "{t["name"]}" ({cols})')
+            db.executemany(f'INSERT INTO "{t["name"]}" VALUES ({", ".join("?" * len(t["columns"]))})', t["rows"])
+        cur = db.execute(query.strip().rstrip(";"))
+        columns = [d[0] for d in cur.description or []]
+        rows = [[(round(v, 2) if isinstance(v, float) else v) for v in r] for r in cur.fetchall()]
+        return {"columns": columns, "rows": rows, "error": None}
+    except sqlite3.Error as e:
+        return {"columns": [], "rows": [], "error": f"Error: {e}"}
+    finally:
+        db.close()
+
+
+def keyword_spans(query: str) -> list[tuple[str, int, int]]:
+    """(KEYWORD, start char, end char) for the explainable keywords in the query, in order."""
+    out = []
+    for m in re.finditer(r"\b(GROUP\s+BY|ORDER\s+BY|INNER\s+JOIN|LEFT\s+JOIN|JOIN|WHERE|HAVING|SUM|COUNT|AVG|MIN|MAX|ON|DISTINCT|LIMIT)\b",
+                         query, re.IGNORECASE):
+        kw = re.sub(r"\s+", " ", m.group(1).upper())
+        out.append((kw, m.start(), m.end()))
+    return out
+
+
+# ------------------------------------------------------------------ speech matching
+
+def _n(t: str) -> str:
+    return re.sub(r"[^\w]", "", t.lower())
+
+
+def _finds(words: list[dict], options: set[str], after: float = -1.0, before: float = 1e9) -> list[float]:
+    out = []
+    for w in words:
+        if after <= w["start"] < before:
+            t = _n(w["text"])
+            if t and any(t == o or (len(o) >= 5 and sc._similar(t, o) >= 0.8) for o in options):
+                out.append(w["start"])
+    return out
+
+
+def _forms(name: str) -> set[str]:
+    n = _n(name)
+    forms = {n, n.rstrip("s"), n + "s", n.replace("_", "")}
+    if "_" in name:
+        forms |= {_n(p) for p in name.split("_") if len(p) > 3}
+    return {f for f in forms if f}
+
+
+def plan_events(words: list[dict], wb: dict, script_lines: list[dict] | None, total: float) -> dict:
+    """Event times in timeline seconds from the spoken words."""
+    tables, query = wb["tables"], wb["query"]
+    # the question card (thumbnail) stays until a table is named, else until "select"
+    first_tab = min((t for tb in tables for t in _finds(words, _forms(tb["name"]))), default=None)
+    first_sel = min(_finds(words, {"select"}), default=None)
+    first = first_tab if first_tab is not None else first_sel
+    card_end = max(2.5, first - 0.1) if first is not None else min(4.0, total * 0.2)
+    # outro: [outro] script line, else the last "comment"
+    outro = None
+    lines = script_lines or []
+    for ln in lines:
+        if ln.get("tag") == "outro" and ln.get("spoken"):
+            outro = ln["start"]
+    if outro is None:
+        c = _finds(words, OUTRO_WORDS, after=total * 0.5)
+        outro = c[-1] - 0.15 if c else None
+    limit = outro if outro is not None else total
+    tab_at = []
+    for i, tb in enumerate(tables):
+        f = _finds(words, _forms(tb["name"]), after=card_end - 0.5, before=limit)
+        tab_at.append(max(card_end, f[0] - 0.1) if f else card_end + 0.6 * i)
+    # typing: anchor query words to when they are said, starting at the first spoken "select"
+    sel = _finds(words, {"select"}, after=max(tab_at or [card_end]), before=limit)
+    type_start = sel[0] - 0.05 if sel else max(tab_at or [card_end]) + 1.0
+    keys, cursor = [], type_start
+    for m in re.finditer(r"[A-Za-z_][A-Za-z0-9_]*", query):
+        tok = m.group(0)
+        opts = {_n(tok)} | (SPOKEN.get(tok.upper(), set()))
+        if tok.upper() in ("BY", "ON", "AS", "FROM") or len(_n(tok)) < 3:
+            continue
+        hit = _finds(words, opts, after=cursor + 0.05, before=min(limit, cursor + 6.0))
+        if hit:
+            keys.append([m.start(), hit[0]])
+            cursor = hit[0]
+    # keep typing readable: at most ~22 characters per second
+    n = len(query)
+    type_end = max(cursor + 0.8, type_start + n / 22.0)
+    if keys:
+        keys = [k for k in keys if type_start < k[1] < type_end]
+    # column highlights while the tables are on screen (before typing)
+    hls = []
+    for ti, tb in enumerate(tables):
+        for col in tb["columns"]:
+            f = _finds(words, _forms(col), after=tab_at[ti] + 0.2, before=type_start)
+            if f:
+                hls.append({"kind": "column", "table": ti, "column": col, "start": f[0], "end": f[0] + 1.6, "label": None})
+    # keyword explanations after typing: box + label on the spoken keyword
+    expl_end = limit
+    kws = keyword_spans(query)
+    used = set()
+    for kw, a, b in kws:
+        if kw in used:
+            continue
+        opts = SPOKEN.get(kw, {_n(kw)})
+        if not opts:
+            continue
+        f = _finds(words, opts, after=type_end - 0.3, before=expl_end)
+        if f:
+            used.add(kw)
+            label = (wb.get("labels") or {}).get(kw) or LABELS.get(kw)
+            hls.append({"kind": "keyword", "text": kw, "chars": [a, b], "start": f[0], "end": f[0] + 2.2, "label": label})
+    kh = sorted([h for h in hls if h["kind"] == "keyword"], key=lambda h: h["start"])
+    for x, y in zip(kh, kh[1:]):  # one keyword box at a time
+        x["end"] = min(x["end"], y["start"] - 0.05)
+    grow = [[kh[0]["start"] - 0.3, kh[-1]["end"] + 0.2]] if kh else []
+    after_expl = max([type_end] + [h["end"] for h in kh])
+    ex = _finds(words, EXECUTE_WORDS, after=type_end - 0.2, before=limit)
+    execute = ex[0] if ex else after_expl + 0.6
+    if outro is not None:
+        execute = min(execute, outro - 1.5)
+    challenge = None
+    if wb.get("challenge"):
+        for ln in lines:
+            if ln.get("tag") == "challenge" and ln.get("spoken"):
+                challenge = ln["start"]
+        if challenge is None and outro is not None:
+            challenge = max(execute + 2.5, outro - 4.0)
+        if challenge is not None and outro is not None and challenge >= outro:
+            challenge = None
+    return {"card_end": card_end, "tables": tab_at, "type_start": type_start, "type_end": type_end, "keys": keys,
+            "highlights": sorted(hls, key=lambda h: h["start"]), "grow": grow, "execute": execute,
+            "challenge": challenge, "outro": outro}
+
+
+def to_source(placed, ev: dict) -> dict:
+    """Timeline-time events → source-time events of the recording."""
+    def s(t):
+        if t is None:
+            return None
+        r = reel_ops.timeline_to_source(placed, t)
+        return round(r[1], 3) if r else None
+    aid = None
+    if placed:
+        aid = placed[0].clip["assetId"]
+    out = {"asset": aid}
+    for k in ("card_end", "type_start", "type_end", "execute", "challenge", "outro"):
+        out[k] = s(ev.get(k))
+    out["tables"] = [s(x) for x in ev["tables"]]
+    out["keys"] = [[c, s(t)] for c, t in ev["keys"]]
+    out["grow"] = [[s(a), s(b)] for a, b in ev["grow"]]
+    out["highlights"] = [{**h, "start": s(h["start"]), "end": s(h["end"])} for h in ev["highlights"]]
+    return out
+
+
+# ------------------------------------------------------------------ layout
+
+def panel_framing(p: dict, split: float) -> int:
+    """Put the face in the top panel: fully visible, chin clear, centred."""
+    n = 0
+    for c in p["tracks"]["main"]["clips"]:
+        a = p["assets"].get(c["assetId"]) or {}
+        faces = (a.get("analysis") or {}).get("faces") or {}
+        med = faces.get("median")
+        c["transform"].update(fit="panel", panel={"y": 0.0, "h": split}, scale=1.0, x=0.0, y=0.0)
+        if med and faces.get("coverage", 0) >= 0.2:
+            # face box centre slightly below the panel centre so there is headroom above the hair
+            c["enhance"]["reframe"] = {"cx": round(med["cx"], 4), "cy": round(med["cy"] + med["h"] * 0.08, 4), "zoom": 1.0}
+            n += 1
+    return n
+
+
+@op("sql_reel", "SQL Interview Reel: face on top, MySQL-Workbench screen below with the query typed in sync, "
+    "results, keyword explanations, challenge and follow card; natural look and Reel voice chain.",
+    {"question": "interview question shown from frame 0", "tables": "[{name, csv}] example tables",
+     "query": "the SQL query", "challenge": "challenge question for viewers (optional)",
+     "follow": "follow card text", "handle": "@handle", "script": "your script (optional, for captions)",
+     "split": "face panel height (default 0.40)", "model": "whisper size for timing (optional)"})
+def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, query: str = "",
+             challenge: str = "", follow: str | None = None, handle: str = "", script: str | None = None,
+             split: float = 0.40, grow: float = 0.65, model: str | None = None, labels: dict | None = None) -> dict:
+    if not p["tracks"]["main"]["clips"]:
+        raise ValueError("Add your recording to the timeline first.")
+    old = p.get("workbench") or {}
+    wb = {**DEFAULT_WORKBENCH, **copy.deepcopy(old)}
+    if tables is not None:
+        wb["tables"] = [t if "columns" in t else parse_table(t.get("name", f"table{i + 1}"), t.get("csv", ""))
+                        for i, t in enumerate(tables)]
+    for k, v in (("question", question), ("query", query), ("challenge", challenge), ("handle", handle)):
+        if v:
+            wb[k] = v
+    if follow is not None:
+        wb["follow"] = follow
+    if labels:
+        wb["labels"] = labels
+    wb.update(enabled=True, split=float(split), grow=float(grow))
+    if not wb["query"].strip():
+        raise ValueError("Type the SQL query for the Workbench.")
+    wb["result"] = run_query(wb["tables"], wb["query"])
+    ctx.log.append(f"Ran the query on the example tables: {len(wb['result']['rows'])} row(s)"
+                   if not wb["result"]["error"] else f"The query failed on the example tables: {wb['result']['error']}")
+
+    # 1. natural look: resize only
+    p["settings"].update(aspect="9:16", width=1080, height=1920, fps=30)
+    for c in p["tracks"]["main"]["clips"]:
+        c["color"] = copy.deepcopy(DEFAULT_COLOR)
+        c["enhance"].update(stabilize=0)
+        c["background"]["mode"] = "none"
+        c["speed"] = 1.0
+        c["transition"] = None
+    # undo an earlier run's outro split
+    clips = p["tracks"]["main"]["clips"]
+    merged = []
+    for c in clips:
+        if merged and c.get("_outro") and merged[-1]["assetId"] == c["assetId"] and abs(merged[-1]["out"] - c["in"]) < 1e-3:
+            merged[-1]["out"] = c["out"]
+            continue
+        c.pop("_outro", None)
+        merged.append(c)
+    p["tracks"]["main"]["clips"] = merged
+    p["tracks"]["effects"]["items"] = [e for e in p["tracks"]["effects"]["items"] if e.get("auto") != "sql_reel"]
+
+    # 2. captions from the script (also gives [outro]/[challenge] line times)
+    ctx.p1, outer_p1 = ctx.p0 + (ctx.p1 - ctx.p0) * 0.6, ctx.p1
+    if script or (p.get("script") or {}).get("text"):
+        p = reel_ops.script_captions(ctx, p, script=script, style="sqlreel", model=model)
+    else:
+        reel_ops.ensure_timing(ctx, p, model)
+        set_caption_style(ctx, p, "sqlreel")
+    ctx.p0, ctx.p1 = ctx.p1, outer_p1
+
+    # the Workbench question card is the opening card: unspoken opening lines go on it
+    sdoc = p.get("script") or {}
+    if sdoc.get("opening"):
+        wb["hook"] = " ".join(sdoc["opening"])
+        p["tracks"]["text"]["items"] = [t for t in p["tracks"]["text"]["items"] if t.get("role") != "opening"]
+
+    # 3. face framing in the top panel
+    ctx.progress(0.1, "Measuring the face")
+    ensure_analysis(ctx, p)
+    framed = panel_framing(p, float(split))
+    ctx.log.append("Face framed in the top panel" if framed else "No face found: the top panel shows the centre of the frame")
+
+    # 4. event timing from the speech
+    # speech words (English-mode Whisper) plus the timed script words: a keyword the
+    # recogniser misheard is still found where the script says it was spoken
+    words = reel_ops.timing_words(p) + [dict(w, src="script") for w in map_words(p)]
+    words.sort(key=lambda w: w["start"])
+    total = total_duration(p)
+    ev = plan_events(words, wb, (p.get("script") or {}).get("lines"), total)
+
+    # 5. outro: split at the outro moment, face full screen with a slow push-in
+    placed = layout(p)
+    if ev["outro"] is not None and ev["outro"] < total - 0.5:
+        t = ev["outro"]
+        for pl in placed:
+            if pl.start + 0.2 < t < pl.end - 0.2:
+                c = pl.clip
+                cut = c["in"] + (t - pl.start) * c["speed"]
+                b = copy.deepcopy(c)
+                b.update(id=c["id"] + "_o", _outro=True, transition=None)
+                b["in"], c["out"] = cut, cut
+                b["transform"]["fit"] = "fill"
+                rf = c["enhance"].get("reframe")
+                if rf:
+                    b["enhance"]["reframe"] = {"cx": rf["cx"], "cy": rf["cy"] - 0.04, "zoom": 1.0}
+                p["tracks"]["main"]["clips"].insert(pl.index + 1, b)
+                break
+        p["tracks"]["effects"]["items"].append(make_item("effects", type="zoomIn", start=t, duration=max(0.5, total - t),
+                                                         amount=1.15, x=0.5, y=0.4, auto="sql_reel"))
+        ctx.log.append(f"Outro at {t:.1f}s: Workbench slides away, face goes full screen")
+    wb["events"] = to_source(layout(p), ev)
+    p["workbench"] = wb
+
+    # 6. captions band inside the Workbench; Reel voice chain and loudness
+    p["captions"]["style"]["position"] = 0.87
+    p["audio"]["voice"].update(preset="reel", denoise="light")
+    p["audio"]["normalize"].update(enabled=True, target=-14.0, truePeak=-1.0)
+    n_hl = sum(1 for h in ev["highlights"] if h["kind"] == "keyword")
+    ctx.log.append(f"Workbench timed to your speech: {len(wb['tables'])} table(s), query typed "
+                   f"{ev['type_start']:.1f}–{ev['type_end']:.1f}s, {n_hl} keyword explanation(s), Execute at {ev['execute']:.1f}s")
+    return p

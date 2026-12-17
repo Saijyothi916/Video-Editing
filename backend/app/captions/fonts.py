@@ -24,8 +24,13 @@ FONTS = {
     "Space Mono": ("SpaceMono-Bold.ttf", "SpaceMono-Bold.ttf"),
     "Instrument Serif": ("InstrumentSerif-Italic.ttf", None),
     "Noto Sans Telugu": ("NotoSansTelugu-Regular.ttf", "NotoSansTelugu-Bold.ttf"),
+    "Inter Black": ("InterBlack-Regular.ttf", None),            # weight 900
+    "Noto Sans Telugu Black": ("NotoSansTeluguBlack-Regular.ttf", None),
+    "JetBrains Mono": ("JetBrainsMono-Regular.ttf", "JetBrainsMono-Bold.ttf"),
 }
 TELUGU_FONT = "Noto Sans Telugu"
+TELUGU_BLACK = "Noto Sans Telugu Black"
+HEAVY = {"Inter Black", "Anton", "Archivo Black"}  # Telugu words in these use the Black Telugu face
 _telugu = re.compile(r"[ఀ-౿]")
 REF = 200  # Pillow measuring size (em px)
 
@@ -36,7 +41,7 @@ def is_telugu(text: str) -> bool:
 
 def font_for(text: str, family: str) -> str:
     if is_telugu(text):
-        return TELUGU_FONT
+        return TELUGU_BLACK if family in HEAVY else TELUGU_FONT
     return family if family in FONTS else "Montserrat"
 
 

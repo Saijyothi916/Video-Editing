@@ -158,12 +158,36 @@ S, Del, Ctrl+D, Ctrl+Z, Ctrl+Shift+Z, ←/→ (Shift for 1 s), Home/End.
 | Format | MP4, H.264 High, BT.709 tags, AAC 320 kbps 48 kHz, faststart |
 | Encoder | NVENC, Quick Sync or VideoToolbox when the machine has them (detected by a test encode), otherwise libx264. Falls back to the CPU if the GPU encode fails |
 
+### 10. SQL Interview Reel template (the "SQL Reel" tab)
+
+The complete workflow from the GROUP BY / JOIN Reels, as one template. You give it one
+continuous take, your script, the interview question, example tables (CSV) and the SQL query.
+It builds a 1080×1920 Reel: your face untouched in the top 40%, and a MySQL-Workbench-style
+screen in the bottom 60%, edge to edge.
+
+| Step | How it works | Library | Local/API | Limitations |
+|---|---|---|---|---|
+| Captions from your script | Whisper transcribes in **English mode only for timing** (it recognises the English and SQL words inside Telugu-English speech). Each script line is matched to its stretch of speech by dynamic programming over shared words, expected length and pauses. Captions are split into ≤2-line phrases: Inter weight 900, 58 px, white with a soft shadow, SQL keywords in amber, Telugu in Noto Sans Telugu Black | faster-whisper, libass | Local | Lines that the alignment can't place are treated as unspoken. Use ⊘/↺ in the script list to fix a line |
+| Unspoken lines | Script lines not found in the speech (or tagged `[card]`) become on-screen text: the opening line goes on the question card, the last becomes an end card | — | Local | — |
+| Retakes and slips | Repeated phrases (restarted sentences), stretched words, pauses over 1.2 s mid-sentence. Each comes with a suggested cut | NumPy | Local | Suggestions only. You decide and click "Cut" |
+| Face in the top panel | Face measured every 0.25 s; the clip covers the top band framed on the face (fully visible, chin clear). Resize only (lanczos), with no grade, denoise or sharpening | OpenCV YuNet, FFmpeg | Local | — |
+| Workbench screen | Drawn in code, not a screen recording: window, toolbar, editor, result grid and Action Output log. The question card is visible from frame 0, so it becomes the thumbnail. Tables appear when named, and columns are highlighted when spoken. The query is typed word by word as you say it, keywords in amber. During explanations the Workbench grows to 65%, with highlight boxes and short labels. Then the cursor clicks Execute and result rows appear one by one, followed by the challenge card | Pillow + raqm, FFmpeg overlay | Local | Pause the preview to see it, or use "▶ Exact preview". Live playback shows a placeholder |
+| Real results | The query runs on your example tables in an in-memory SQLite database. The grid shows its actual output, and errors show as errors | Python sqlite3 | Local | MySQL-only functions that SQLite lacks will show an error. Use standard SQL |
+| Outro | On "comment your answer" (or the `[outro]` line) the Workbench slides away, your face goes full screen with a slow push-in, and the follow card appears | FFmpeg | Local | — |
+| Voice and mastering | High-pass 80 Hz → light noise reduction → gentle expander → +1.5 dB @ 200 Hz → −1.5 dB @ 380 Hz → +2 dB @ 3.2 kHz → −1.2 dB @ 7.2 kHz → 2.5:1 compression, then two-pass −14 LUFS / −1 dBTP. No music | FFmpeg | Local | — |
+| Cover and final checks | Frame 0 is saved as a cover JPG and embedded in the MP4. Every export is then checked on the file itself: true aspect, no black bars (every 0.5 s), loudness and true peak, duration, face colour against the original, captions shown during speech, captions not over 2 lines and not over the face. You also get an editable Instagram caption draft | FFmpeg, NumPy | Local | The checks measure the file. Fix anything flagged and export again |
+| Review stills | Exact frames at every scene change and caption, as one contact sheet. Media → "Frames" shows a contact sheet of the source clip | Pillow | Local | — |
+
+Event times are stored in recording time, so they stay in sync if you trim later. The "Timing"
+list lets you jump to each event and move it to the playhead.
+
 ## Tests
 
 ```bash
 cd backend && python3 -m pytest tests -q       # unit, media and API tests (real renders)
 ./run.sh &                               # then, with Playwright installed:
 cd frontend && node e2e/editor.e2e.mjs         # browser end-to-end test
+cd frontend && node e2e/sqlreel.e2e.mjs        # SQL Reel template, end to end in the browser
 ```
 
 The pytest suite generates its own footage with FFmpeg and espeak-ng: a real face, tilted 4°,
@@ -179,6 +203,8 @@ off-centre, with synthetic speech, long pauses and hiss. On that footage it chec
 - every export preset has the right size, fps and duration;
 - all 19 transitions compile, and transitions, speed, overlays and effects together keep exact timing;
 - the planner understands each example instruction;
+- on a generated Telugu-English SQL explainer, the SQL Reel template matches the script to the speech,
+  times the Workbench events in order, keeps the face panel clear, and exports with all final checks passing;
 - the HTTP API works end to end.
 
 The browser test drives the real UI: it creates a project, imports a clip, checks playback,
@@ -192,3 +218,6 @@ splits and undoes, runs the assistant, adds a title and exports a 1080×1920 MP4
 - Echo reduction is classical DSP, not a neural de-reverb.
 - "Posture" means straightening and reframing only; bodies and faces are never reshaped.
 - Single user, local only: no cloud sync or collaboration.
+- SQL Reel: the Workbench is drawn on the server, so live playback shows a placeholder for it (pause or use
+  "▶ Exact preview"). Keyword timing relies on English-mode recognition plus your script, so a word that is
+  neither recognised nor in the script falls back to a sensible default time; adjust it in the Timing list.

@@ -122,9 +122,12 @@ export function clipFrame(clip: Clip, asset: Asset | undefined, W: number, H: nu
   }
   const w2 = cw / zoom, h2 = ch / zoom;
   let s: number, cx: number, cy: number;
-  if (tr.fit === "fill") {
+  if (tr.fit === "fill" || tr.fit === "panel") {
+    // panel: the clip covers a full-width band (split-screen layouts); fill: the whole canvas
+    const py = tr.fit === "panel" ? H * (tr.panel?.y ?? 0) : 0;
+    const ph = tr.fit === "panel" ? Math.min(H - py, H * (tr.panel?.h ?? 0.4)) : H;
     const rf = clip.enhance?.reframe;
-    s = Math.max(W / w2, H / h2) * Math.max(1, rf?.zoom || 1);
+    s = Math.max(W / w2, ph / h2) * Math.max(1, rf?.zoom || 1);
     const sw2 = w2 * s, sh2 = h2 * s;
     // reframe centre (source coords → approximately the same point after crop)
     let fx = 0.5, fy = 0.5;
@@ -133,9 +136,9 @@ export function clipFrame(clip: Clip, asset: Asset | undefined, W: number, H: nu
       fy = (rf.cy - t) / Math.max(1e-6, 1 - t - b);
     }
     const offX = Math.max(0, Math.min(sw2 - W, fx * sw2 - W / 2));
-    const offY = Math.max(0, Math.min(sh2 - H, fy * sh2 - H / 2));
+    const offY = Math.max(0, Math.min(sh2 - ph, fy * sh2 - ph / 2));
     cx = sw2 / 2 - offX;
-    cy = sh2 / 2 - offY;
+    cy = sh2 / 2 - offY + py;
   } else {
     s = Math.min(W / w2, H / h2) * (tr.fit === "custom" ? Math.max(0.05, tr.scale || 1) : 1);
     cx = W / 2 + (tr.fit === "custom" ? (tr.x || 0) * W : 0);
@@ -182,3 +185,22 @@ export const fmtTime = (t: number, ms = false) => {
   const s = t - m * 60;
   return ms ? `${m}:${s.toFixed(2).padStart(5, "0")}` : `${m}:${Math.floor(s).toString().padStart(2, "0")}`;
 };
+
+/** Recording time → timeline time (mirror of render/workbench.py source_to_timeline). */
+export function srcToTl(project: Project, aid: string | undefined, s: number | null | undefined): number | null {
+  if (s == null) return null;
+  let best: number | null = null;
+  for (const pl of layout(project)) {
+    const c = pl.clip;
+    if (aid && c.assetId !== aid) continue;
+    if (c.in - 1e-3 <= s && s < c.out + 1e-3) return toTimeline(pl, Math.min(Math.max(s, c.in), c.out));
+    if (c.in > s && (best === null || pl.start < best)) best = pl.start;
+  }
+  return best;
+}
+
+/** Timeline time → recording time of the clip on screen. */
+export function tlToSrc(project: Project, t: number): number | null {
+  const a = activeClip(layout(project), t);
+  return a ? toSource(a, Math.min(Math.max(t, a.start), a.end - 1e-3)) : null;
+}

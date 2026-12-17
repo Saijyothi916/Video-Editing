@@ -124,7 +124,9 @@ function ClipProps({ clip: c, kind }: { clip: Clip; kind: "main" | "overlay" }) 
 
       <Section title="Transform">
         <Segmented label="Fit" value={c.transform.fit} onChange={(v) => set((x) => { x.transform.fit = v; })}
-          options={[["fill", "Fill"], ["fit", "Fit"], ["custom", "Custom"]]} />
+          options={[["fill", "Fill"], ["fit", "Fit"], ["custom", "Custom"], ["panel", "Top panel"]]} />
+        {c.transform.fit === "panel" && <Slider label="Panel height" value={c.transform.panel?.h ?? 0.4} min={0.25} max={0.7} step={0.01}
+          onChange={(v) => set((x) => { x.transform.panel = { y: x.transform.panel?.y ?? 0, h: v }; }, "ph")} fmt={pct} />}
         {c.transform.fit === "custom" && <>
           <Slider label="Scale" value={c.transform.scale} min={0.1} max={3} step={0.01} onChange={(v) => set((x) => { x.transform.scale = v; }, "sc")} fmt={pct} />
           <Slider label="X" value={c.transform.x} min={-0.6} max={0.6} step={0.005} onChange={(v) => set((x) => { x.transform.x = v; }, "x")} fmt={pct} />
@@ -144,7 +146,7 @@ function ClipProps({ clip: c, kind }: { clip: Clip; kind: "main" | "overlay" }) 
       <Section title="Posture & framing">
         <button className="wide" onClick={analyze} disabled={analyzing || a?.kind !== "video"}>{analyzing ? "Analysing…" : "Analyse clip (tilt, face, colour)"}</button>
         <Slider label="Straighten" value={c.enhance.tilt} min={-15} max={15} step={0.1} onChange={(v) => set((x) => { x.enhance.tilt = v; }, "tilt")} fmt={(v) => `${v.toFixed(1)}°`} />
-        {c.transform.fit === "fill" && <>
+        {(c.transform.fit === "fill" || c.transform.fit === "panel") && <>
           <Slider label="Reframe zoom" value={c.enhance.reframe?.zoom || 1} min={1} max={2} step={0.01}
             onChange={(v) => set((x) => { x.enhance.reframe = { cx: x.enhance.reframe?.cx ?? 0.5, cy: x.enhance.reframe?.cy ?? 0.5, zoom: v }; }, "rz")} fmt={(v) => `${v.toFixed(2)}×`} />
           <Slider label="Subject X" value={c.enhance.reframe?.cx ?? 0.5} min={0} max={1} step={0.005}

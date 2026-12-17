@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, waitJob } from "../api";
 import { totalDuration } from "../state/layout";
 import { useEditor } from "../state/store";
-import type { Job } from "../types";
+import type { Job, QcCheck } from "../types";
 import { Hint, Progress, Segmented, Select } from "../ui/controls";
 
 const fmtSize = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
@@ -80,14 +80,32 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
           {error && <div className="error">{error}</div>}
           {res && (
             <div className="export-done" data-testid="export-done">
-              <video src={res.url} controls playsInline />
+              <video src={res.url} poster={res.cover || undefined} controls playsInline />
               <div>
                 <b>✓ Exported</b>
                 <div className="small muted">{res.width}×{res.height} · {Math.round(res.fps)} fps · {fmtSize(res.size)} · {res.encoder}
                   {typeof res.loudness === "number" ? ` · loudness ${res.loudness.toFixed(1)} → ${p.audio.normalize.target} LUFS` : ""}</div>
-                <a className="button primary" href={`${res.url}?download=1`} download data-testid="download">Download MP4</a>
+                <div className="btn-row">
+                  <a className="button primary" href={`${res.url}?download=1`} download data-testid="download">Download MP4</a>
+                  {res.cover && <a className="button" href={`${res.cover}?download=1`} download>Cover JPG</a>}
+                </div>
               </div>
             </div>
+          )}
+          {res?.qc && (
+            <div className={`qc ${res.qc.status}`} data-testid="qc">
+              <b>Final checks</b>
+              <ul>{res.qc.checks.map((c: QcCheck) => (
+                <li key={c.name} className={c.status}><span>{c.status === "ok" ? "✓" : c.status === "warn" ? "!" : "✕"}</span>
+                  <b>{c.name}</b> {c.detail}</li>))}</ul>
+            </div>
+          )}
+          {res?.caption && (
+            <label className="field">
+              <span className="lbl">Instagram caption (draft — edit before posting)</span>
+              <textarea rows={6} defaultValue={res.caption} id="ig-caption" />
+              <button onClick={() => navigator.clipboard?.writeText((document.getElementById("ig-caption") as HTMLTextAreaElement).value)}>Copy caption</button>
+            </label>
           )}
           {files.length > 0 && (
             <details className="past-exports">

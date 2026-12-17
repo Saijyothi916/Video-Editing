@@ -5,9 +5,11 @@ import CaptionsPanel from "./panels/CaptionsPanel";
 import EnhancePanel from "./panels/EnhancePanel";
 import { EffectsPanel, StickersPanel, TextPanel } from "./panels/GraphicsPanels";
 import MediaPanel from "./panels/MediaPanel";
+import SqlReelPanel from "./panels/SqlReelPanel";
 
 const TABS = [
   ["ai", "✦", "AI"],
+  ["sql", "⌗", "SQL Reel"],
   ["media", "▣", "Media"],
   ["captions", "CC", "Captions"],
   ["text", "T", "Text"],
@@ -31,6 +33,7 @@ export default function LeftPanel({ onImport, uploads }: { onImport: (f: FileLis
       </nav>
       <div className="panel">
         {tab === "ai" && <AssistantPanel />}
+        {tab === "sql" && <SqlReelPanel />}
         {tab === "media" && <MediaPanel onImport={onImport} uploads={uploads} />}
         {tab === "captions" && <CaptionsPanel />}
         {tab === "text" && <TextPanel />}

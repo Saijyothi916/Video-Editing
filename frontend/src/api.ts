@@ -49,6 +49,10 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
     return URL.createObjectURL(await r.blob());
   },
+  sqlRun: (pid: string, tables: { name: string; csv: string }[], query: string) =>
+    req<{ tables: { name: string; columns: string[]; rows: (string | number)[][] }[]; result: { columns: string[]; rows: (string | number)[][]; error: string | null } }>(
+      "POST", `/api/projects/${pid}/sql/run`, { tables, query }),
+  review: (p: Project) => req<Job>("POST", `/api/projects/${p.id}/review`, { project: p }),
   preview: (p: Project, t0: number, t1: number) => req<Job>("POST", `/api/projects/${p.id}/preview`, { project: p, t0, t1 }),
   export: (p: Project, options: object) => req<Job>("POST", `/api/projects/${p.id}/export`, { project: p, options }),
   exports: (pid: string) => req<{ file: string; url: string; size: number; modified: number }[]>("GET", `/api/projects/${pid}/exports`),

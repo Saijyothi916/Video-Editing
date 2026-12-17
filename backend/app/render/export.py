@@ -104,6 +104,11 @@ def export(job, pid: str, project: dict, opts: dict) -> dict:
     total = total_duration(project)
     if total <= 0:
         raise ValueError("The timeline is empty: add a clip first")
+    wbs = project.get("workbench") or {}
+    if wbs.get("enabled") and o["H"] > o["W"]:
+        from . import workbench
+        job.update(0.02, "Drawing the Workbench screen")
+        workbench.bake(project, o["W"], o["H"], o["fps"], cache, 0.0, total, job, 0.02, 0.1)
     ln = measure_loudness(project, o["W"], o["H"], o["fps"], cache, base, job)
     g = compile_project(project, o["W"], o["H"], o["fps"], cache, base_size=base, loudnorm=ln)
     vargs, enc_label = video_codec_args(o["quality"], o["encoder"], o["fps"])
@@ -126,10 +131,29 @@ def export(job, pid: str, project: dict, opts: dict) -> dict:
             ffutil.run(args, duration=total, on_progress=lambda p: job.update(0.16 + 0.83 * p))
         else:
             raise
+    # cover: frame 0 (the question card on SQL Reels) as a JPG, embedded as the MP4's cover art
+    cover_name = None
+    if opts.get("cover", True):
+        job.update(0.99, "Cover image")
+        cover_name = out.stem + "_cover.jpg"
+        cover = out.with_name(cover_name)
+        cover.write_bytes(render_frame(pid, project, 0.0, o["W"]))
+        tmp = out.with_name(out.stem + ".cover.mp4")
+        ffutil.run(["-i", str(out), "-i", str(cover), "-map", "0", "-map", "1", "-c", "copy",
+                    "-disposition:v:1", "attached_pic", "-movflags", "+faststart", str(tmp)])
+        tmp.replace(out)
+    report = None
+    if opts.get("qc", True):
+        job.update(0.995, "Final checks")
+        from . import qc
+        report = qc.run(project, str(out), o, base)
+    from .qc import instagram_caption
     info = ffutil.probe(out)
     return {"file": fname, "url": f"/api/projects/{pid}/exports/{fname}", "width": info.get("width"),
             "height": info.get("height"), "fps": info.get("fps"), "duration": info.get("duration"),
-            "size": info.get("size"), "encoder": enc_label, "loudness": ln and float(ln["input_i"])}
+            "size": out.stat().st_size, "encoder": enc_label, "loudness": ln and float(ln["input_i"]),
+            "cover": cover_name and f"/api/projects/{pid}/exports/{cover_name}", "qc": report,
+            "caption": instagram_caption(project)}
 
 
 def render_frame(pid: str, project: dict, t: float, width: int = 540) -> bytes:

@@ -30,7 +30,8 @@ DEFAULT_COLOR = {
 }
 
 DEFAULT_TRANSFORM = {
-    "fit": "fill",  # fill (cover + crop) | fit (contain, background fills the rest) | custom
+    "fit": "fill",  # fill (cover + crop) | fit (contain, background fills the rest) | custom | panel
+    "panel": {"y": 0.0, "h": 0.4},  # panel: the clip covers this band (fractions of the canvas height)
     "scale": 1.0, "x": 0.0, "y": 0.0,  # custom: scale relative to "fit", x/y offset as fraction of canvas
     "rotation": 0.0, "flipH": False,
     "crop": {"l": 0.0, "t": 0.0, "r": 0.0, "b": 0.0},  # fractions of the source frame
@@ -102,7 +103,8 @@ DEFAULT_CAPTION_STYLE = {
     "outline": 6, "outlineColor": "#000000", "shadow": 3,
     "bg": "none", "bgColor": "#000000", "bgOpacity": 0.55,
     "position": 0.72,  # vertical centre of the caption block, fraction of the canvas height
-    "animation": "pop",  # word | karaoke | pop | bounce | slide | fade | typewriter | none
+    "animation": "pop",  # word | karaoke | pop | bounce | slide | fade | typewriter | phrase | none
+    "mode": "words",     # words (from speech) | phrases (from your script, see captions/script.py)
     "maxWords": 3, "maxChars": 22, "hlScale": 1.18, "lines": 1,
 }
 
@@ -121,6 +123,7 @@ DEFAULT_AUDIO = {
         "compress": False,
         "eq": [0, 0, 0, 0, 0],  # dB at 80 Hz, 250 Hz, 1 kHz, 4 kHz, 10 kHz
         "volume": 1.0,
+        "preset": None,    # "reel": the fixed SQL-Reel voice chain (audio/enhance.py)
     },
     "normalize": {"enabled": True, "target": -14.0, "truePeak": -1.0},
     "duckAmount": 0.6,   # 0..1 how much music dips under speech
@@ -132,6 +135,26 @@ DEFAULT_SETTINGS = {
     "bg": {"mode": "blur", "color": "#000000", "blur": 40},  # what fills space in "fit" clips
     "fadeIn": 0.0, "fadeOut": 0.0,  # video fade from/to black at the ends
 }
+
+# Split-screen SQL Reel template (render/workbench.py draws it, assistant/sql_reel.py fills it)
+DEFAULT_WORKBENCH = {
+    "enabled": False,
+    "split": 0.40,           # height of the face panel (fraction of the canvas)
+    "grow": 0.65,            # Workbench height while keywords are explained
+    "title": "MySQL Workbench",
+    "kicker": "SQL INTERVIEW QUESTION",
+    "question": "",
+    "hook": "",              # unspoken opening line from the script, shown above the question
+    "tables": [],            # [{"name", "columns": [...], "rows": [[...], ...]}]
+    "query": "",
+    "challenge": "",
+    "follow": "Follow for more SQL interview questions",
+    "handle": "",
+    "labels": {},            # keyword → short label override, e.g. {"GROUP BY": "one row per dept"}
+    "result": None,          # {"columns", "rows", "error"} — from running the query (SQLite)
+    "events": {},            # resolved timing, see assistant/sql_reel.py
+}
+
 
 DEFAULT_TRACK = {"muted": False, "hidden": False, "locked": False}
 TRACK_KEYS = {"main": "clips", "overlay": "clips", "audio": "clips",
@@ -200,6 +223,7 @@ def normalize_project(p: dict) -> dict:
     caps["words"] = [{**{"hl": False, "conf": 1.0}, **w, "id": w.get("id") or uid("w_")} for w in caps.get("words") or []]
     p["captions"] = caps
     p["audio"] = _merge(DEFAULT_AUDIO, p.get("audio") or {})
+    p["workbench"] = _merge(DEFAULT_WORKBENCH, p.get("workbench") or {})
     if len(p["audio"]["voice"]["eq"]) != 5:
         p["audio"]["voice"]["eq"] = [0, 0, 0, 0, 0]
     return p

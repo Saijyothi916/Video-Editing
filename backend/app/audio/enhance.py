@@ -13,16 +13,37 @@ from ..ffutil import esc_filter_path, f
 EQ_BANDS = [(80, "lowshelf"), (250, "peak"), (1000, "peak"), (4000, "peak"), (10000, "highshelf")]
 
 PRESETS = {
-    "studio": {"denoise": "ai", "dereverb": 0.45, "clarity": 0.6, "deess": True, "compress": True},
-    "podcast": {"denoise": "strong", "dereverb": 0.3, "clarity": 0.5, "deess": True, "compress": True,
+    "studio": {"preset": None, "denoise": "ai", "dereverb": 0.45, "clarity": 0.6, "deess": True, "compress": True},
+    "podcast": {"preset": None, "denoise": "strong", "dereverb": 0.3, "clarity": 0.5, "deess": True, "compress": True,
                 "eq": [2, -1.5, 0, 1.5, 1]},
-    "light": {"denoise": "light", "dereverb": 0.0, "clarity": 0.25, "deess": False, "compress": False},
-    "off": {"denoise": "off", "dereverb": 0.0, "clarity": 0.0, "deess": False, "compress": False,
+    "light": {"preset": None, "denoise": "light", "dereverb": 0.0, "clarity": 0.25, "deess": False, "compress": False},
+    # SQL-Reel voice chain (fixed): see reel_chain()
+    "reel": {"preset": "reel", "denoise": "light", "dereverb": 0.0, "clarity": 0.0, "deess": False,
+             "compress": False, "eq": [0, 0, 0, 0, 0]},
+    "off": {"preset": None, "denoise": "off", "dereverb": 0.0, "clarity": 0.0, "deess": False, "compress": False,
             "eq": [0, 0, 0, 0, 0]},
 }
 
 
+def reel_chain(v: dict) -> list[str]:
+    """The SQL-Reel voice chain, exactly as in that workflow:
+    high-pass 80 Hz → light noise reduction → gentle expander (room tail) → warmth +1.5 dB
+    @ 200 Hz → mud −1.5 dB @ 380 Hz → presence +2 dB @ 3.2 kHz → de-harsh −1.2 dB @ 7.2 kHz
+    → 2.5:1 compression. (Loudness −14 LUFS / −1 dBTP is applied to the final mix.)"""
+    fl = ["highpass=f=80:poles=2", "afftdn=nr=10:nf=-45:tn=1",
+          "agate=threshold=0.015:ratio=1.8:range=0.4:attack=5:release=140:knee=4",
+          "equalizer=f=200:t=q:w=1.0:g=1.5", "equalizer=f=380:t=q:w=1.2:g=-1.5",
+          "equalizer=f=3200:t=q:w=1.0:g=2", "equalizer=f=7200:t=q:w=1.4:g=-1.2",
+          "acompressor=threshold=0.1:ratio=2.5:attack=10:release=180:makeup=1.3:knee=3"]
+    vol = float(v.get("volume") if v.get("volume") is not None else 1)
+    if abs(vol - 1) > 1e-3:
+        fl.append(f"volume={f(vol)}")
+    return fl
+
+
 def voice_filters(v: dict) -> list[str]:
+    if v.get("preset") == "reel":
+        return reel_chain(v)
     fl: list[str] = []
     active = (v.get("denoise", "off") != "off" or float(v.get("dereverb") or 0) > 0 or
               float(v.get("clarity") or 0) > 0 or any(v.get("eq") or []) or v.get("deess") or v.get("compress"))

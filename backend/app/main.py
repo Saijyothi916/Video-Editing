@@ -171,6 +171,19 @@ def delete_asset(pid: str, aid: str):
 ALLOWED_MEDIA = {"proxy.mp4", "proxy.m4a", "proxy.jpg", "thumb.jpg", "thumbs.jpg", "thumbs.json", "waveform.json"}
 
 
+@app.get("/api/projects/{pid}/media/{aid}/contact.jpg")
+def contact_sheet(pid: str, aid: str):
+    """Source contact sheet: 12 frames with timestamps (framing and light at a glance)."""
+    from .render.sheets import source_sheet
+    a = storage.load_assets(pid).get(aid)
+    if not a or a.get("kind") != "video" or a.get("status") != "ready":
+        raise HTTPException(404)
+    p = storage.media_dir(pid, aid) / "contact.jpg"
+    if not p.is_file():
+        p.write_bytes(source_sheet(a["path"], float(a.get("duration") or 1)))
+    return FileResponse(p, media_type="image/jpeg")
+
+
 @app.get("/api/projects/{pid}/media/{aid}/{name}")
 def media_file(pid: str, aid: str, name: str):
     if name not in ALLOWED_MEDIA:
@@ -289,6 +302,34 @@ def preview(pid: str, body: dict = Body(...)):
                        label="Preview render").to_dict()
 
 
+@app.post("/api/projects/{pid}/review")
+def review(pid: str, body: dict = Body(...)):
+    """Exact stills at every scene change and caption, as one contact sheet."""
+    from .render.sheets import review_sheet
+    p = _full(pid, body.get("project"))
+    return jobs.submit("review", review_sheet, pid, p, storage.cache_dir(pid), project=pid,
+                       label="Review stills").to_dict()
+
+
+@app.get("/api/projects/{pid}/review.jpg")
+def review_file(pid: str):
+    p = storage.cache_dir(pid) / "review.jpg"
+    if not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/projects/{pid}/sql/run")
+def sql_run(pid: str, body: dict = Body(...)):
+    """Try the query on the example tables (SQLite) without changing the project."""
+    from .assistant.sql_reel import parse_table, run_query
+    try:
+        tables = [parse_table(t.get("name", f"table{i + 1}"), t.get("csv", "")) for i, t in enumerate(body.get("tables") or [])]
+    except (ValueError, IndexError) as e:
+        raise HTTPException(400, str(e))
+    return {"tables": tables, "result": run_query(tables, body.get("query") or "")}
+
+
 @app.get("/api/projects/{pid}/preview.mp4")
 def preview_file(pid: str):
     p = storage.cache_dir(pid) / "preview.mp4"
@@ -320,7 +361,8 @@ def export_file(pid: str, name: str, download: int = 0):
     p = storage.exports_dir(pid) / name
     if "/" in name or ".." in name or not p.is_file():
         raise HTTPException(404)
-    return FileResponse(p, filename=name if download else None, media_type="video/mp4")
+    media = "image/jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "video/mp4"
+    return FileResponse(p, filename=name if download else None, media_type=media)
 
 
 # ------------------------------------------------------------------ frontend

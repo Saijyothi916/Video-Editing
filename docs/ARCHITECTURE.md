@@ -78,21 +78,24 @@ video-editing/
       main.py               FastAPI routes (projects, media, jobs, ops, assistant, frame, export)
       config.py jobs.py storage.py schema.py ffutil.py
       media/ingest.py       probe, proxy, thumbnail sprite, waveform
-      captions/             transcribe.py (faster-whisper), keywords.py, ass.py (animated ASS), fonts.py
+      captions/             transcribe.py (faster-whisper), keywords.py, ass.py (animated ASS), fonts.py,
+                            script.py (your script aligned to speech)
       vision/               analyze.py (YuNet face, tilt, colour), luts.py (looks), bake.py (stabilise, segmentation)
-      audio/                enhance.py (voice chain), silence.py (pause detection/removal)
-      render/               timeline.py, geometry.py, color.py, faces.py, graph.py (FFmpeg graph), export.py
-      assistant/            ops.py (operation registry), planner.py (local + Claude planner)
+      audio/                enhance.py (voice chains), silence.py (pauses), retakes.py (repeats, slips)
+      render/               timeline.py, geometry.py, color.py, faces.py, graph.py (FFmpeg graph), export.py,
+                            workbench.py (SQL Reel screen), qc.py (final checks), sheets.py (contact sheets)
+      assistant/            ops.py (operation registry), planner.py (local + Claude planner),
+                            reel_ops.py (script captions, retakes), sql_reel.py (SQL Interview Reel template)
       assets/               bundled OFL fonts incl. Noto Sans Telugu, YuNet + selfie segmenter models
-    tests/                  fixtures.py (generated media), test_core.py, test_media.py, test_api.py
+    tests/                  fixtures.py (generated media), test_core/media/api/auth/sqlreel.py
   frontend/
     src/
       api.ts types.ts App.tsx Dashboard.tsx styles.css
       state/                store.tsx (project, undo/redo, autosave, jobs), layout.ts (timeline/geometry mirror)
       ui/controls.tsx       sliders, toggles, segmented controls
       editor/               Editor, Preview, Timeline, Inspector, ExportDialog, LeftPanel, actions.ts, stickers.tsx
-      editor/panels/        Assistant, Media, Captions (+ transcript editor), Graphics, Enhance, Audio
-    e2e/editor.e2e.mjs      Playwright end-to-end test of the real app
+      editor/panels/        Assistant, SQL Reel, Media, Captions (+ transcript editor), Graphics, Enhance, Audio
+    e2e/                    Playwright end-to-end tests of the real app (editor, SQL Reel)
 ```
 
 ## Development plan (phases)

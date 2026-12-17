@@ -93,6 +93,12 @@ export default function Preview() {
           <EffectsFlash p={p} time={time} />
           {!p.tracks.text.hidden && <TextLayer items={p.tracks.text.items} time={time} />}
           {!p.tracks.stickers.hidden && <StickerLayer items={p.tracks.stickers.items} time={time} />}
+          {p.workbench?.enabled && p.settings.height > p.settings.width && (
+            <div className="wb-placeholder" style={{ top: H * p.workbench.split, height: H * (1 - p.workbench.split) }}>
+              <span>MySQL Workbench screen</span>
+              <small>Pause for the exact frame, or use “Exact preview” to play it</small>
+            </div>
+          )}
           <CaptionLayer time={time} />
           <AudioPlayers />
           {showExact && <img className="exact-img" src={frame!.url} alt="Exact frame" draggable={false} data-testid="exact-frame" />}
@@ -114,9 +120,38 @@ export default function Preview() {
           <input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} /> Exact frame when paused
         </label>
         {frameErr && <span className="badge err" title={frameErr}>Frame render failed</span>}
+        {placed.length > 0 && <ExactPreview t={time} dur={dur} />}
       </div>
       <Transport dur={dur} />
     </div>
+  );
+}
+
+/** Render a short stretch through the export pipeline and play it (with audio). */
+function ExactPreview({ t, dur }: { t: number; dur: number }) {
+  const ed = useEditor();
+  const [url, setUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <button className="badge" disabled={busy} title="Render the next 10 seconds exactly as the export will look and sound"
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const t0 = Math.max(0, Math.min(t, dur - 1));
+            const j = await ed.track(api.preview(ed.project, t0, Math.min(dur, t0 + 10)));
+            setUrl(j.result.url);
+          } catch (e) { ed.toast((e as Error).message, "error"); } finally { setBusy(false); }
+        }} data-testid="exact-preview">{busy ? "Rendering…" : "▶ Exact preview"}</button>
+      {url && (
+        <div className="modal-bg" onClick={() => setUrl(null)}>
+          <div className="preview-modal" onClick={(e) => e.stopPropagation()}>
+            <video src={url} controls autoPlay playsInline />
+            <button onClick={() => setUrl(null)}>Close</button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

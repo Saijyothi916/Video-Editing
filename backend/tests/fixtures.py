@@ -21,6 +21,21 @@ SCRIPT = [
 ]
 
 
+# Telugu-English SQL explainer (espeak-ng Telugu voice), for the SQL Reel template.
+SQL_SCRIPT = [
+    "ఈ రోజు మనం SQL లో GROUP BY నేర్చుకుందాం.",
+    "employees table లో department మరియు salary columns ఉన్నాయి.",
+    "ప్రతి department కి total salary కావాలి.",
+    "SELECT department, SUM salary FROM employees GROUP BY department.",
+    "GROUP BY ప్రతి department కి ఒక row ఇస్తుంది. SUM salary ని add చేస్తుంది.",
+    "ఇప్పుడు execute చేద్దాం.",
+    "ఇప్పుడు మీ వంతు. highest salary ఎవరిది?",
+    "మీ answer ని comment చేయండి.",
+]
+SQL_TABLE = "id,name,department,salary\n1,Ravi,Sales,50000\n2,Anu,IT,70000\n3,Kiran,Sales,45000\n4,Divya,HR,40000\n5,Teja,IT,65000"
+SQL_QUERY = "SELECT department, SUM(salary) AS total_salary\nFROM employees\nGROUP BY department;"
+
+
 def _run(args):
     subprocess.run(args, check=True, capture_output=True)
 
@@ -68,7 +83,25 @@ def build(force: bool = False) -> dict:
         _run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x00d000:s=640x360:r=30:d=4",
               "-vf", "drawbox=x='100+40*t':y=100:w=160:h=160:color=red:t=fill,format=yuv420p",
               "-c:v", "libx264", "-preset", "veryfast", str(green)])
-    return {"talk": talk, "music": music, "green": green, "speech": OUT / "speech.wav"}
+    sql = OUT / "sqltalk.mp4"
+    if force or not sql.is_file():
+        parts = []
+        for i, line in enumerate(SQL_SCRIPT):
+            p = OUT / f"sql{i}.wav"
+            _run(["espeak-ng", "-v", "te", "-s", "140", "-w", str(p), line])
+            parts.append(p)
+        ins = sum((["-i", str(p)] for p in parts), [])
+        pads = "".join(f"[{i}:a]apad=pad_dur=0.9[p{i}];" for i in range(len(parts)))
+        joined = "".join(f"[p{i}]" for i in range(len(parts)))
+        _run(["ffmpeg", "-y", "-v", "error", *ins, "-filter_complex",
+              f"{pads}{joined}concat=n={len(parts)}:v=0:a=1,aresample=48000[a]", "-map", "[a]", str(OUT / "sqlspeech.wav")])
+        for p in parts:
+            p.unlink(missing_ok=True)
+        # the face footage from talk.mp4, looped to the length of the speech
+        _run(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-i", str(talk), "-i", str(OUT / "sqlspeech.wav"),
+              "-map", "0:v", "-map", "1:a", "-shortest", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:a", "aac", "-b:a", "160k", str(sql)])
+    return {"talk": talk, "music": music, "green": green, "speech": OUT / "speech.wav", "sql": sql}
 
 
 if __name__ == "__main__":
