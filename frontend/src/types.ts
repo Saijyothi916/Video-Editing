@@ -67,6 +67,9 @@ export interface Effect {
   id: string; start: number; duration: number; type: string; amount: number; x: number; y: number;
 }
 
+export interface FxItem { id: string; start: number; duration: number; fx: string; text: string; opts: Record<string, string> }
+export interface FxInfo { fx: string; label: string; desc: string; options: Record<string, string>; kind: "camera" | "graphic" | "look"; base?: string; look?: string }
+
 export interface Word { id: string; assetId: string; start: number; end: number; text: string; hl: boolean; conf: number }
 
 export interface CaptionStyle {
@@ -88,6 +91,7 @@ export interface Project {
     text: Track<TextItem> & { items: TextItem[] };
     stickers: Track<Sticker> & { items: Sticker[] };
     effects: Track<Effect> & { items: Effect[] };
+    fx: Track<FxItem> & { items: FxItem[] };
   };
   workbench: Workbench;
   script?: { text?: string; lines?: ScriptLine[]; overrides?: Record<string, { text: string; spoken?: boolean; start?: number; end?: number }>; opening?: string[]; ending?: string[] };
@@ -135,11 +139,12 @@ export interface Catalog {
   resolutions: string[];
   whisperModels: string[];
   ops: { op: string; description: string; params: Record<string, string> }[];
-  defaults: { clip: Clip; overlay: Clip; audio: AudioClip; text: TextItem; stickers: Sticker; effects: Effect };
+  defaults: { clip: Clip; overlay: Clip; audio: AudioClip; text: TextItem; stickers: Sticker; effects: Effect; fx: FxItem };
+  fx: FxInfo[];
 }
 
 export interface Health { ok: boolean; ffmpeg: boolean; gpuEncoders: Record<string, boolean>; whisperModel: string; rnnoise: boolean; claude: boolean }
 
 export type Selection =
-  | { kind: "main" | "overlay" | "audio" | "text" | "stickers" | "effects"; id: string }
+  | { kind: "main" | "overlay" | "audio" | "text" | "stickers" | "effects" | "fx"; id: string }
   | null;

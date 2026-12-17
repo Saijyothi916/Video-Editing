@@ -9,7 +9,7 @@ import { useEditor } from "../state/store";
 import type { Asset, Project, Selection } from "../types";
 import { addAsset, addOverlay, splitAt } from "./actions";
 
-type FreeKind = "overlay" | "audio" | "text" | "stickers" | "effects";
+type FreeKind = "overlay" | "audio" | "text" | "stickers" | "effects" | "fx";
 
 const meta = new Map<string, Promise<any>>();
 function useJson<T>(url: string | null): T | null {
@@ -25,6 +25,7 @@ function useJson<T>(url: string | null): T | null {
 }
 
 const TRACKS: { key: keyof Project["tracks"] | "captions"; label: string; h: number }[] = [
+  { key: "fx", label: "FX", h: 30 },
   { key: "effects", label: "Effects", h: 26 },
   { key: "stickers", label: "Stickers", h: 30 },
   { key: "text", label: "Text", h: 34 },
@@ -63,7 +64,7 @@ export default function Timeline() {
     const pts = [0, time, dur];
     placed.forEach((pl) => pts.push(pl.start, pl.end));
     (["overlay", "audio"] as const).forEach((k) => p.tracks[k].clips.forEach((c) => pts.push(c.start || 0, (c.start || 0) + clipDuration(c))));
-    (["text", "stickers", "effects"] as const).forEach((k) => p.tracks[k].items.forEach((x) => pts.push(x.start, x.start + x.duration)));
+    (["text", "stickers", "effects", "fx"] as const).forEach((k) => p.tracks[k].items.forEach((x) => pts.push(x.start, x.start + x.duration)));
     return pts;
   }, [p, placed, time, dur]);
   const snap = (t: number, exclude?: number[]) => {
@@ -341,6 +342,7 @@ function MainTrack({ placed, pps, h, snap }: { placed: Placed[]; pps: number; h:
 function itemLabel(kind: FreeKind, x: any, assets: Record<string, Asset>) {
   if (kind === "text") return x.text || x.type;
   if (kind === "stickers") return `★ ${x.shape}`;
+  if (kind === "fx") return `✺ ${x.fx}${x.text ? ` · ${x.text}` : ""}`;
   if (kind === "effects") return `${x.type} ${x.type.includes("zoom") || x.type === "punchIn" ? `${x.amount}×` : ""}`;
   return assets[x.assetId]?.name || "media";
 }

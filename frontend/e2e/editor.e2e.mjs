@@ -80,6 +80,19 @@ try {
   await page.getByTestId("add-text-title").click();
   await page.locator(".tl-clip.text").first().waitFor();
 
+  step("FX library: add the backdrop-word effect and render it");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.getByTestId("tab-fx").click();
+  await page.getByTestId("fx-search").fill("backdrop");
+  await page.getByTestId("fx-backdrop-word").click();
+  await page.locator(".tl-clip.fx").first().waitFor();
+  await page.locator(".inspector textarea").first().fill("SQL");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.getByTestId("exact-frame").waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${shots}/2b-fx.png` });
+
   step("export Instagram Reel 1080×1920");
   await page.getByTestId("export-open").click();
   await page.getByTestId("preset-reel").click();

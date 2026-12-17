@@ -166,4 +166,35 @@ def check_retakes(ctx: Ctx, p: dict, model: str | None = None) -> dict:
     return p
 
 
+@op("add_fx", "Add one of the 51 video effects (orbit, spotlight, backdrop-word, glass-widgets, headline-wall, "
+    "liquid-glass-graph, place-in-grid, …) on the FX track.",
+    {"fx": "effect name or alias (see the FX library)", "start": "seconds on the timeline",
+     "at_word": "start when this word is said (uses captions)", "duration": "seconds (default 3)",
+     "text": "the effect's text (items joined with |)", "opts": "other options of that effect"})
+def add_fx(ctx: Ctx, p: dict, fx: str = "orbit", start: float | None = None, at_word: str | None = None,
+           duration: float = 3.0, text: str = "", opts: dict | None = None) -> dict:
+    from ..fx import engine
+    name = fx.lower().strip().lstrip("/").replace(" ", "-")
+    name = engine.ALIASES.get(name, name)
+    if name in engine.LOOK_NAMES:
+        base, look = engine.LOOK_NAMES[name]
+        name = "glitter-spotlight" if base == "spotlight" and look == "sparkle" else f"{base}:{look}"
+    if name.split(":")[0] not in engine.EFFECTS and name != "glitter-spotlight":
+        raise ValueError(f"Unknown effect {fx!r}")
+    if at_word:
+        w0 = sc.norm(at_word.split()[0])
+        hit = next((w for w in map_words(p) if sc.norm(w["text"]) == w0), None)
+        if hit:
+            start = hit["start"] - 0.1
+        else:
+            ctx.log.append(f"“{at_word}” is not in the captions; placed the effect at {start or 1.0:.1f}s")
+    start = max(0.0, float(start if start is not None else 1.0))
+    total = total_duration(p)
+    dur = max(0.5, min(float(duration or 3.0), max(0.5, total - start)))
+    item = make_item("fx", fx=name, start=round(start, 3), duration=round(dur, 3), text=text or "", opts=opts or {})
+    p["tracks"]["fx"]["items"].append(item)
+    ctx.log.append(f"Added the {name} effect at {start:.1f}s for {dur:.1f}s")
+    return p
+
+
 __all__ = ["ensure_timing", "timing_words", "CAPTION_PRESETS"]

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { clipDuration } from "../state/layout";
 import { findSelected, useEditor } from "../state/store";
-import type { AudioClip, Clip, Effect, Project, Sticker, TextItem } from "../types";
+import type { AudioClip, Clip, Effect, FxItem, Project, Sticker, TextItem } from "../types";
 import { Color, Hint, Num, Section, Segmented, Select, Slider, Text, Toggle } from "../ui/controls";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -18,6 +18,7 @@ export default function Inspector() {
       {selection.kind === "text" && <TextProps it={item} />}
       {selection.kind === "stickers" && <StickerProps s={item} />}
       {selection.kind === "effects" && <EffectProps e={item} />}
+      {selection.kind === "fx" && <FxProps x={item} />}
     </div>
   );
 }
@@ -324,6 +325,43 @@ function EffectProps({ e }: { e: Effect }) {
           <Slider label="Focus X" value={e.x} min={0} max={1} step={0.01} onChange={(v) => set((x) => { x.x = v; }, "x")} fmt={pct} />
           <Slider label="Focus Y" value={e.y} min={0} max={1} step={0.01} onChange={(v) => set((x) => { x.y = v; }, "y")} fmt={pct} />
         </>}
+      </Section>
+    </>
+  );
+}
+
+
+function FxProps({ x }: { x: FxItem }) {
+  const { catalog } = useEditor();
+  const set = useItemUpdate<FxItem>("fx", x.id);
+  const info = catalog.fx.find((e) => e.fx === x.fx);
+  const opts = Object.entries(info?.options || {}).filter(([k]) => k !== "text");
+  return (
+    <>
+      <h3>Effect</h3>
+      <Section title={info?.label || x.fx}>
+        <Select label="Effect" value={x.fx} onChange={(v) => set((q) => { q.fx = v; q.opts = {}; })}
+          options={catalog.fx.map((e) => [e.fx, e.label] as [string, string])} />
+        {info && <Hint>{info.desc}</Hint>}
+        <Num label="Start" value={x.start} min={0} step={0.05} suffix="s" onChange={(v) => set((q) => { q.start = v; })} />
+        <Num label="Duration" value={x.duration} min={0.3} step={0.1} suffix="s" onChange={(v) => set((q) => { q.duration = v; })} />
+        <Hint>Short windows look best: 1.5–4 s.</Hint>
+      </Section>
+      <Section title="Text & options">
+        {(info?.options && "text" in info.options) || !info ? (
+          <Text label={`Text${info?.options.text ? ` (${info.options.text})` : ""}`} value={x.text} multiline
+            onChange={(v) => set((q) => { q.text = v; }, "t")} placeholder="Several items: join with |" />
+        ) : null}
+        {opts.map(([k, desc]) => (
+          k === "color" || k === "accent" ? (
+            <Color key={k} label={k} value={x.opts[k] || "#ffd60a"} onChange={(v) => set((q) => { q.opts = { ...q.opts, [k]: v }; }, k)} />
+          ) : (
+            <Text key={k} label={`${k}${desc ? ` (${desc})` : ""}`} value={x.opts[k] || ""}
+              onChange={(v) => set((q) => { q.opts = { ...q.opts, [k]: v }; }, k)} />
+          )
+        ))}
+        {!opts.length && <Hint>No other options.</Hint>}
+        <Hint>Leave an option empty to use the effect's default. “images” effects use frames from your video unless you give a folder.</Hint>
       </Section>
     </>
   );

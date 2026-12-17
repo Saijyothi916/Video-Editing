@@ -3,6 +3,7 @@ import AssistantPanel from "./panels/AssistantPanel";
 import AudioPanel from "./panels/AudioPanel";
 import CaptionsPanel from "./panels/CaptionsPanel";
 import EnhancePanel from "./panels/EnhancePanel";
+import FxPanel from "./panels/FxPanel";
 import { EffectsPanel, StickersPanel, TextPanel } from "./panels/GraphicsPanels";
 import MediaPanel from "./panels/MediaPanel";
 import SqlReelPanel from "./panels/SqlReelPanel";
@@ -14,6 +15,7 @@ const TABS = [
   ["captions", "CC", "Captions"],
   ["text", "T", "Text"],
   ["stickers", "★", "Stickers"],
+  ["fx", "✺", "FX library"],
   ["effects", "◎", "Effects"],
   ["enhance", "☀", "Enhance"],
   ["audio", "♫", "Audio"],
@@ -38,6 +40,7 @@ export default function LeftPanel({ onImport, uploads }: { onImport: (f: FileLis
         {tab === "captions" && <CaptionsPanel />}
         {tab === "text" && <TextPanel />}
         {tab === "stickers" && <StickersPanel />}
+        {tab === "fx" && <FxPanel />}
         {tab === "effects" && <EffectsPanel />}
         {tab === "enhance" && <EnhancePanel />}
         {tab === "audio" && <AudioPanel />}

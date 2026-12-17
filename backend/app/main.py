@@ -95,9 +95,10 @@ def catalog():
         "stickers": STICKER_LABELS, "fonts": list(FONTS), "fontFiles": FONTS, "audioPresets": AUDIO_PRESETS,
         "exportPresets": exporter.PRESETS, "resolutions": list(exporter.RESOLUTIONS), "whisperModels": MODEL_SIZES,
         "ops": describe_ops(),
+        "fx": __import__("app.fx.catalog", fromlist=["catalog"]).catalog(),
         "defaults": {"clip": schema.DEFAULT_CLIP, "overlay": schema.DEFAULT_OVERLAY_CLIP,
                      "audio": schema.DEFAULT_AUDIO_CLIP, "text": schema.DEFAULT_TEXT,
-                     "stickers": schema.DEFAULT_STICKER, "effects": schema.DEFAULT_EFFECT},
+                     "stickers": schema.DEFAULT_STICKER, "effects": schema.DEFAULT_EFFECT, "fx": schema.DEFAULT_FX},
     }
 
 

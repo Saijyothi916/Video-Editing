@@ -96,6 +96,13 @@ DEFAULT_EFFECT = {
     "amount": 1.25, "x": 0.5, "y": 0.42,  # zoom focus (fraction of canvas)
 }
 
+DEFAULT_FX = {
+    "id": "", "start": 0.0, "duration": 3.0,
+    "fx": "orbit",   # one of the 51 effects in fx/catalog.py ("base:look" for a named look)
+    "text": "",      # most effects' main text; several items joined with "|"
+    "opts": {},      # other options of that effect (see fx/catalog.py)
+}
+
 DEFAULT_CAPTION_STYLE = {
     "preset": "creator",
     "font": "Montserrat", "bold": True, "size": 78, "uppercase": True,
@@ -158,7 +165,7 @@ DEFAULT_WORKBENCH = {
 
 DEFAULT_TRACK = {"muted": False, "hidden": False, "locked": False}
 TRACK_KEYS = {"main": "clips", "overlay": "clips", "audio": "clips",
-              "text": "items", "stickers": "items", "effects": "items"}
+              "text": "items", "stickers": "items", "effects": "items", "fx": "items"}
 
 
 def _merge(defaults, value):
@@ -217,6 +224,8 @@ def normalize_project(p: dict) -> dict:
             t[key] = [_merge_item(DEFAULT_STICKER, c, "s_") for c in items]
         elif name == "effects":
             t[key] = [_merge_item(DEFAULT_EFFECT, c, "e_") for c in items]
+        elif name == "fx":
+            t[key] = [_merge_item(DEFAULT_FX, c, "x_") for c in items]
         out_tracks[name] = t
     p["tracks"] = out_tracks
     caps = _merge(DEFAULT_CAPTIONS, p.get("captions") or {})
@@ -235,6 +244,6 @@ def make_clip(asset: dict, **kw) -> dict:
 
 
 def make_item(kind: str, **kw) -> dict:
-    defaults = {"text": DEFAULT_TEXT, "stickers": DEFAULT_STICKER, "effects": DEFAULT_EFFECT,
+    defaults = {"text": DEFAULT_TEXT, "stickers": DEFAULT_STICKER, "effects": DEFAULT_EFFECT, "fx": DEFAULT_FX,
                 "audio": DEFAULT_AUDIO_CLIP, "overlay": DEFAULT_OVERLAY_CLIP}[kind]
     return _merge_item(defaults, kw, kind[0] + "_")

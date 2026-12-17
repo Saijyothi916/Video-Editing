@@ -197,6 +197,26 @@ in the PDF.
 Event times are stored in recording time, so they stay in sync if you trim later. The "Timing"
 list lets you jump to each event and move it to the playhead.
 
+### 11. FX library: the 51 effects from claude-video-effects
+
+All 51 effects from [claude-video-effects](https://github.com/Saijyothi916/claude-effects-and-animations), plus their named looks
+(glitter spotlight, editorial cover star, bento liquid-glass graph), are in the **✺ FX library** tab. They go on their own
+**FX** timeline track.
+
+Examples include orbit, spotlight, backdrop word, glass widgets, timeline, checklist, headline wall, comment box, phone fan,
+liquid glass graph, match-cut, iPhone toggles, LED sign, over-the-shoulder zoom, iMessage pop-ups, place-in-grid and tier
+list. Each effect's text and options are in the right panel. The assistant understands them too, e.g. "add glitter
+spotlight with "SQL" when I say data".
+
+| | |
+|---|---|
+| How it works | The effects engine (by Vibha Ramprakash, MIT) is bundled in `backend/app/fx/`. For each effect window the app renders your edited picture, then the engine tracks your face (YuNet) and outline (MediaPipe) and draws the effect, so graphics can sit behind your head. The result is laid under captions, text, stickers and the Workbench. Windows are cached |
+| Local/API | Local |
+| Limitations | Live playback shows a placeholder; pause (exact frame) or use "▶ Exact preview". The first frame of a new effect takes a few seconds (it renders that window), then it is cached. Effects are starter versions: some show sample text (e.g. "ONE CLIP. 22 EFFECTS.") until you set your own. Image effects (orbit, fan-build, place-in-grid…) use frames from your video unless you give a folder of images |
+
+The `animations/` and `video-editor/` folders of that repository are not included. They are Claude Code skills where
+Claude writes each animation scene (three.js/Node) or drives the edit, so they don't work as one-click effects on footage.
+
 ## Tests
 
 ```bash
@@ -221,7 +241,9 @@ off-centre, with synthetic speech, long pauses and hiss. On that footage it chec
 - the planner understands each example instruction;
 - on a generated Telugu-English SQL explainer, the SQL Reel template matches the script to the speech,
   times the Workbench events in order, keeps the face panel clear, and exports with all final checks passing;
-- the HTTP API works end to end.
+- the HTTP API works end to end;
+- every one of the 51 effects and 3 looks visibly changes the picture, effects on the FX track appear in exact frames and
+  exports only inside their window, and the assistant adds effects by name.
 
 The browser test drives the real UI: it creates a project, imports a clip, checks playback,
 splits and undoes, runs the assistant, adds a title and exports a 1080×1920 MP4.

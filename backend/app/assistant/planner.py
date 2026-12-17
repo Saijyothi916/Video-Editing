@@ -28,7 +28,7 @@ from .ops import OPS, describe_ops
 PIPELINE = ["set_aspect", "remove_silences", "set_speed", "stabilize", "straighten", "reframe", "auto_enhance",
             "adjust_color", "set_look", "background", "audio_preset", "normalize_audio", "music_volume",
             "add_captions", "set_caption_style", "highlight_keywords", "keywords_above_head", "zoom_on_keywords",
-            "add_transitions", "add_title", "fade_ends", "professional_reel"]
+            "add_transitions", "add_title", "fade_ends", "professional_reel", "add_fx"]
 
 
 def _has(t: str, *words: str) -> bool:
@@ -150,6 +150,33 @@ def local_plan(instruction: str) -> dict:
                    "reframe", "add_captions", "zoom_on_keywords", "add_transitions", "normalize_audio",
                    "highlight_keywords"}
         ops = [o for o in ops if o["op"] not in covered]
+    # the 51 video effects: "add the orbit effect", "spotlight on the word data", "glitter spotlight"
+    from ..fx import engine as fxe
+    names = sorted(set(fxe.EFFECTS) | set(fxe.ALIASES) | set(fxe.LOOK_NAMES), key=len, reverse=True)
+    generic = {"push", "split", "trim", "grid", "match", "wall", "tier", "fan", "glass", "led", "cover", "follow",
+               "comment", "pause", "select", "resize", "tasks", "dots", "deal", "texts", "headline", "backdrop"}
+    taken: list[tuple[int, int]] = []
+    seen = set()
+    for n in names:
+        pat = r"(?<![\w-])" + re.escape(n).replace("\\-", "[- ]") + r"(?![\w-])"
+        for m in re.finditer(pat, t):
+            if any(m.start() < e and s0 < m.end() for s0, e in taken):
+                continue  # part of a longer effect name already matched
+            if n in generic and not _has(t, "effect", "fx"):
+                continue  # everyday words only count when you ask for an effect
+            canon = fxe.ALIASES.get(n, n)
+            taken.append((m.start(), m.end()))
+            if canon in seen:
+                continue
+            seen.add(canon)
+            args = {"fx": n}
+            mw = re.search(r"(?:on|at) the word [\"“']?([\w\u0C00-\u0C7F]+)|when i say [\"“']?([\w\u0C00-\u0C7F]+)", t)
+            if mw:
+                args["at_word"] = mw.group(1) or mw.group(2)
+            mt = re.search(r"[\"“]([^\"”]+)[\"”]", instruction)
+            if mt:
+                args["text"] = mt.group(1)
+            ops.append({"op": "add_fx", "args": args})
     ops.sort(key=lambda o: PIPELINE.index(o["op"]) if o["op"] in PIPELINE else 99)
     if not ops:
         return {"ops": [], "reply": "I couldn't map that to an edit. Try e.g. “remove pauses and add animated "

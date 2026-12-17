@@ -104,6 +104,10 @@ def export(job, pid: str, project: dict, opts: dict) -> dict:
     total = total_duration(project)
     if total <= 0:
         raise ValueError("The timeline is empty: add a clip first")
+    from . import fxbake
+    if fxbake.segments(project):
+        job.update(0.02, "Effects")
+        fxbake.ensure(project, o["W"], o["H"], o["fps"], cache, base, job, 0.02, 0.1)
     wbs = project.get("workbench") or {}
     if wbs.get("enabled") and o["H"] > o["W"]:
         from . import workbench

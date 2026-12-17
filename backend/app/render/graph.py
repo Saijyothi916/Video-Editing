@@ -253,9 +253,33 @@ def _effects_filters(effects: list[dict], W: int, H: int, fps: int, total: float
     return out
 
 
+def _fx_layers(g: Graph, src_proj: dict, vacc: str, W: int, H: int, fps: int, cache: Path,
+               base_size: tuple[int, int], sl: dict | None, total: float) -> str:
+    """Lay the baked FX-track windows (render/fxbake.py) over the picture."""
+    from . import fxbake
+    segs = fxbake.segments(src_proj)
+    if not segs:
+        return vacc
+    t_off = float(sl["t0"]) if sl else 0.0
+    for a, b, xs in segs:
+        if b <= t_off or a >= t_off + total:
+            continue
+        path = fxbake.bake_segment(src_proj, a, b, xs, W, H, fps, cache, base_size)
+        skip, place = max(0.0, t_off - a), max(0.0, a - t_off)
+        idx = g.add_input(["-ss", f(skip, 4), "-i", str(path)])
+        lab, nv = g.label("fxs"), g.label("fx")
+        g.filters.append(f"[{idx}:v]setpts=PTS-STARTPTS+{f(place, 4)}/TB,format=yuv420p,setsar=1[{lab}];"
+                         f"[{vacc}][{lab}]overlay=0:0:eof_action=pass:enable='between(t,{f(place, 4)},"
+                         f"{f(place + (b - a - skip) - 0.5 / fps, 4)})'[{nv}]")
+        vacc = nv
+    return vacc
+
+
 def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, base_size: tuple[int, int],
                     want_video: bool = True, want_audio: bool = True,
-                    loudnorm: dict | None = None, measure_loudness: bool = False) -> Graph:
+                    loudnorm: dict | None = None, measure_loudness: bool = False, base_only: bool = False) -> Graph:
+    """base_only: just the edited picture (clips, zooms, overlay track) without FX-track
+    effects, Workbench, captions, text or fades: the input of the effects engine."""
     g = Graph()
     assets = project.get("assets", {})
     settings = project["settings"]
@@ -356,8 +380,12 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
                                  f":enable='between(t,{f(st)},{f(st + dur)})'[{nv}]")
                 vacc = nv
         src_proj = project.get("_source") or project
+        if not base_only:
+            vacc = _fx_layers(g, src_proj, vacc, W, H, fps, cache, base_size, sl, total)
         wbs = src_proj.get("workbench") or {}
-        if wbs.get("enabled") and (wbs.get("query") or wbs.get("question")) and H > W:
+        if base_only:
+            pass
+        elif wbs.get("enabled") and (wbs.get("query") or wbs.get("question")) and H > W:
             # Split-screen SQL Reel: the drawn Workbench goes over the video, under the captions
             from . import workbench
             t_off = float(sl["t0"]) if sl else 0.0
@@ -371,7 +399,7 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
             g.filters.append(f"[{widx}:v]format=rgba,setpts=PTS-STARTPTS[{nv}w];"
                              f"[{vacc}][{nv}w]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[{nv}]")
             vacc = nv
-        ass_text = build_ass(src_proj, base_size[0], base_size[1])
+        ass_text = build_ass(src_proj, base_size[0], base_size[1]) if not base_only else ""
         if "Dialogue:" in ass_text:
             h = hashlib.sha1(ass_text.encode()).hexdigest()[:12]
             ass_path = cache / f"text_{h}.ass"
@@ -385,7 +413,7 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
                              f":fontsdir='{esc_filter_path(FONTS_DIR)}'{post}[{nv}]")
             vacc = nv
         fl = []
-        fi, fo = float(settings.get("fadeIn") or 0), float(settings.get("fadeOut") or 0)
+        fi, fo = (0.0, 0.0) if base_only else (float(settings.get("fadeIn") or 0), float(settings.get("fadeOut") or 0))
         if fi > 0 and not (sl and sl["t0"] > 0):
             fl.append(f"fade=t=in:st=0:d={f(fi)}")
         if fo > 0 and not (sl and sl["t1"] < sl["total"] - 1e-3):

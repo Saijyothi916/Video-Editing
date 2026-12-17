@@ -27,7 +27,7 @@ def proj(*clips):
 def test_new_project_defaults():
     p = new_project("x", "16:9")
     assert (p["settings"]["width"], p["settings"]["height"]) == ASPECTS["16:9"]
-    assert set(p["tracks"]) == {"main", "overlay", "audio", "text", "stickers", "effects"}
+    assert set(p["tracks"]) == {"main", "overlay", "audio", "text", "stickers", "effects", "fx"}
     assert p["captions"]["style"]["preset"] == "creator"
     assert p["audio"]["normalize"]["target"] == -14.0
 

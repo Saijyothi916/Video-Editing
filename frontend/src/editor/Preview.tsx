@@ -99,6 +99,9 @@ export default function Preview() {
               <small>Pause for the exact frame, or use “Exact preview” to play it</small>
             </div>
           )}
+          {!p.tracks.fx?.hidden && (p.tracks.fx?.items || []).filter((x) => time >= x.start && time < x.start + x.duration).slice(0, 1).map((x) => (
+            <div key={x.id} className="fx-badge">✺ {x.fx}<small>Pause to see the effect (exact frame)</small></div>
+          ))}
           <CaptionLayer time={time} />
           <AudioPlayers />
           {showExact && <img className="exact-img" src={frame!.url} alt="Exact frame" draggable={false} data-testid="exact-frame" />}

@@ -33,7 +33,7 @@ export function totalDuration(p: Project): number {
   const pl = layout(p);
   const ends = [pl.length ? pl[pl.length - 1].end : 0];
   for (const o of p.tracks.overlay.clips) ends.push((o.start || 0) + clipDuration(o));
-  for (const k of ["text", "stickers", "effects"] as const) for (const x of p.tracks[k].items) ends.push(x.start + x.duration);
+  for (const k of ["text", "stickers", "effects", "fx"] as const) for (const x of p.tracks[k].items) ends.push(x.start + x.duration);
   for (const a of p.tracks.audio.clips) ends.push(a.start + (a.out - a.in));
   return pl.length ? pl[pl.length - 1].end : Math.max(0, ...ends);
 }

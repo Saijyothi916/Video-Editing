@@ -83,7 +83,9 @@ video-editing/
       vision/               analyze.py (YuNet face, tilt, colour), luts.py (looks), bake.py (stabilise, segmentation)
       audio/                enhance.py (voice chains), silence.py (pauses), retakes.py (repeats, slips)
       render/               timeline.py, geometry.py, color.py, faces.py, graph.py (FFmpeg graph), export.py,
-                            workbench.py (SQL Reel screen), qc.py (final checks), sheets.py (contact sheets)
+                            workbench.py (SQL Reel screen), qc.py (final checks), sheets.py (contact sheets),
+                            fxbake.py (FX track: picture → effects engine, per window, cached)
+      fx/                   the 51 effects engine from claude-video-effects (MIT) + its fonts, catalog.py
       assistant/            ops.py (operation registry), planner.py (local + Claude planner),
                             reel_ops.py (script captions, retakes), sql_reel.py (SQL Interview Reel template)
       assets/               bundled OFL fonts incl. Noto Sans Telugu, YuNet + selfie segmenter models
@@ -94,7 +96,7 @@ video-editing/
       state/                store.tsx (project, undo/redo, autosave, jobs), layout.ts (timeline/geometry mirror)
       ui/controls.tsx       sliders, toggles, segmented controls
       editor/               Editor, Preview, Timeline, Inspector, ExportDialog, LeftPanel, actions.ts, stickers.tsx
-      editor/panels/        Assistant, SQL Reel, Media, Captions (+ transcript editor), Graphics, Enhance, Audio
+      editor/panels/        Assistant, SQL Reel, FX library, Media, Captions (+ transcript editor), Graphics, Enhance, Audio
     e2e/                    Playwright end-to-end tests of the real app (editor, SQL Reel)
 ```
 

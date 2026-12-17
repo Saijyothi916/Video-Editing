@@ -10,3 +10,9 @@ Montserrat, Inter (incl. the generated "Inter Black" weight-900 instance), Anton
 Playfair Display, Permanent Marker (Apache 2.0, see LICENSE-PermanentMarker.txt), Space Mono,
 Instrument Serif, Noto Sans Telugu (Regular, Bold, and Black renamed "Noto Sans Telugu Black"),
 JetBrains Mono (Regular, Bold).
+
+## Video effects (app/fx)
+
+`app/fx/engine.py` is the effects engine from claude-video-effects by Vibha Ramprakash (MIT licence, `app/fx/LICENSE`),
+with small changes (font/model paths, a callable `run()`, a 60 fps option, a guard for single labels). Its fonts in
+`app/fx/fonts` keep their own licences (OFL / Apache 2.0 texts in that folder).
