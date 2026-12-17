@@ -452,6 +452,19 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
             else:
                 plain = [l for l, _ in music]
             mix_inputs += plain
+        src_proj = project.get("_source") or project
+        wbs = src_proj.get("workbench") or {}
+        if wbs.get("enabled") and wbs.get("sfx") and wbs.get("query"):
+            # Workbench sound effects (typing, Execute click, result rows), under the voice
+            from . import workbench
+            t_off = float(sl["t0"]) if sl else 0.0
+            wav = workbench.sfx(src_proj, cache, t_off, t_off + total)
+            if wav:
+                sidx = g.add_input(["-i", str(wav)])
+                lab = g.label("sfx")
+                g.filters.append(f"[{sidx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                                 f"volume=0.55[{lab}]")
+                extras.append(lab)
         mix_inputs += extras
         final = g.label("amix")
         if len(mix_inputs) > 1:

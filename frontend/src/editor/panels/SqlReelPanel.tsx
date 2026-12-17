@@ -4,7 +4,7 @@ import { api } from "../../api";
 import { fmtTime, srcToTl, tlToSrc } from "../../state/layout";
 import { useEditor } from "../../state/store";
 import type { Project, Workbench } from "../../types";
-import { Hint, Section, Slider, Text } from "../../ui/controls";
+import { Hint, Section, Segmented, Select, Slider, Text, Toggle } from "../../ui/controls";
 import { rippleDeleteRange } from "../actions";
 
 const EXAMPLE = {
@@ -12,6 +12,13 @@ const EXAMPLE = {
   table: "id,name,department,salary\n1,Ravi,Sales,50000\n2,Anu,IT,70000\n3,Kiran,Sales,45000\n4,Divya,HR,40000",
   query: "SELECT department, SUM(salary) AS total_salary\nFROM employees\nGROUP BY department;",
 };
+
+// mirror of assistant/sql_reel.py DEFAULT_EXTRAS
+export const DEFAULT_EXTRAS = {
+  voiceDenoise: "ai", echo: 0, captionStyle: "sqlreel", captionAnimation: "pop", floatingKeywords: true,
+  punchIns: true, stickers: true, transitions: true, sfx: true, videoDenoise: 0, look: "none", backgroundBlur: false,
+};
+type Extras = typeof DEFAULT_EXTRAS;
 
 const toCsv = (t: Workbench["tables"][number]) =>
   [t.columns.join(","), ...t.rows.map((r) => r.map((v) => String(v)).join(","))].join("\n");
@@ -34,6 +41,8 @@ export default function SqlReelPanel() {
   const [follow, setFollow] = useState(wb.follow || "Follow for more SQL interview questions");
   const [handle, setHandle] = useState(wb.handle || "");
   const [split, setSplit] = useState(wb.split || 0.4);
+  const [extras, setExtras] = useState<Extras>({ ...DEFAULT_EXTRAS, ...((wb as any).extras || {}) });
+  const setX = <K extends keyof Extras>(k: K, v: Extras[K]) => setExtras((x) => ({ ...x, [k]: v }));
   const [test, setTest] = useState<{ columns: string[]; rows: (string | number)[][]; error: string | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
@@ -51,7 +60,7 @@ export default function SqlReelPanel() {
 
   const build = () => run("build", async () => {
     const log = await ed.runOps([{ op: "sql_reel", args: {
-      question, tables, query, challenge, follow, handle, split, script: script.trim() ? script : undefined,
+      question, tables, query, challenge, follow, handle, split, script: script.trim() ? script : undefined, extras,
     } }], "SQL Reel");
     ed.toast(log.slice(-2).join(" "), "ok");
   });
@@ -112,6 +121,28 @@ export default function SqlReelPanel() {
         <Text label="Follow card" value={follow} onChange={setFollow} />
         <Text label="Handle" value={handle} onChange={setHandle} placeholder="@yourhandle" />
         <Slider label="Face panel" value={split} min={0.3} max={0.5} step={0.01} onChange={setSplit} fmt={(v) => `${Math.round(v * 100)}%`} />
+      </Section>
+
+      <Section title="4. Extras: noise removal, animations, effects, captions">
+        <Segmented label="Voice noise removal" value={extras.voiceDenoise} onChange={(v) => setX("voiceDenoise", v)}
+          options={[["off", "Off"], ["light", "Light"], ["strong", "Strong"], ["ai", ed.health?.rnnoise ? "AI" : "AI*"]]} />
+        {extras.voiceDenoise === "ai" && !ed.health?.rnnoise && <Hint>*RNNoise model not installed here: “Strong” is used instead.</Hint>}
+        <Slider label="Echo reduction" value={extras.echo} min={0} max={1} step={0.05} onChange={(v) => setX("echo", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
+        <Select label="Caption style" value={extras.captionStyle} onChange={(v) => setX("captionStyle", v)}
+          options={Object.keys(ed.catalog.captionPresets).map((k) => [k, k === "sqlreel" ? "sqlreel (workflow: Inter 900, amber keywords)" : k] as [string, string])} />
+        <Select label="Caption animation" value={extras.captionAnimation} onChange={(v) => setX("captionAnimation", v)}
+          options={[["phrase", "Phrase fade (workflow)"], ["pop", "Pop word by word"], ["bounce", "Bounce"], ["slide", "Slide up"], ["fade", "Fade word by word"],
+            ["word", "Word by word"], ["karaoke", "Karaoke"], ["typewriter", "Typewriter"]]} />
+        <Toggle label="Keywords float above my head" value={extras.floatingKeywords} onChange={(v) => setX("floatingKeywords", v)} />
+        <Toggle label="Punch-in zooms on emphasis" value={extras.punchIns} onChange={(v) => setX("punchIns", v)} />
+        <Toggle label="Arrow pointing at the result" value={extras.stickers} onChange={(v) => setX("stickers", v)} />
+        <Toggle label="Smooth transitions on cuts" value={extras.transitions} onChange={(v) => setX("transitions", v)} />
+        <Toggle label="Sound effects (typing, click, rows)" value={extras.sfx} onChange={(v) => setX("sfx", v)} />
+        <Hint>Face-changing extras are off by default: the workflow found grading, denoise and smoothing made the face look unnatural.</Hint>
+        <Slider label="Video denoise" value={extras.videoDenoise} min={0} max={100} onChange={(v) => setX("videoDenoise", v)} />
+        <Select label="Colour look" value={extras.look} onChange={(v) => setX("look", v)} options={Object.entries(ed.catalog.looks) as [string, string][]} />
+        <Toggle label="Blur background behind me" value={extras.backgroundBlur} onChange={(v) => setX("backgroundBlur", v)} />
+        <button onClick={() => setExtras({ ...DEFAULT_EXTRAS })}>Reset extras</button>
       </Section>
 
       <button className="primary wide" disabled={!has || !!busy || !query.trim()} onClick={build} data-testid="sql-build">

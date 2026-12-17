@@ -190,3 +190,51 @@ def test_retake_op_and_review_sheet(sql_project):
     assert len(pts) >= 8 and pts[0][1] == "cover"
     res = jobs.run_inline(review_sheet, p["id"], p, storage.cache_dir(p["id"]))
     assert (storage.cache_dir(p["id"]) / "review.jpg").is_file() and res["count"] == len(pts)
+
+
+# ---------------------------------------------------------------- extras
+
+def test_extras_on_by_default(sql_project):
+    p, log = sql_project
+    x = p["workbench"]["extras"]
+    assert x["voiceDenoise"] == "ai" and p["audio"]["voice"]["denoise"] == "ai"
+    floats = [t for t in p["tracks"]["text"]["items"] if t.get("auto") == "sql_reel"]
+    assert {t["text"] for t in floats} >= {"GROUP BY"}  # the explained keywords float above the head
+    e = resolve_events(p)
+    assert all(t["start"] < e["outro"] for t in floats)
+    assert any(ef["type"] == "punchIn" for ef in p["tracks"]["effects"]["items"])
+    assert any(s["shape"] == "arrow" for s in p["tracks"]["stickers"]["items"])
+    assert p["captions"]["style"]["animation"] == "pop" and p["captions"]["style"]["position"] == 0.87
+    # face-changing extras stay off
+    assert all(c["color"]["denoise"] == 0 and c["background"]["mode"] == "none" for c in p["tracks"]["main"]["clips"])
+
+
+def test_sound_effects_follow_the_workbench(sql_project):
+    from app.render.workbench import sfx, sfx_events
+    p, _ = sql_project
+    wb = Workbench(p)
+    ev = sfx_events(wb, 0, 1e9)
+    kinds = [k for _, k in ev]
+    assert kinds.count("click") == 1 and kinds.count("row") == len(p["workbench"]["result"]["rows"])
+    keys = [t for t, k in ev if k == "key"]
+    assert keys and wb.ev["type_start"] <= keys[0] and keys[-1] <= wb.ev["type_end"] + 0.1
+    wav = sfx(p, storage.cache_dir(p["id"]), 0, total_duration(p))
+    a = ffutil.decode_audio(str(wav), sr=16000)
+    t_click = wb.ev["execute"]
+    assert np.abs(a[int(t_click * 16000): int((t_click + 0.05) * 16000)]).max() > 0.1
+    assert np.abs(a[: int(1.0 * 16000)]).max() == 0  # silent during the question card
+
+
+def test_extras_can_be_turned_off(sql_project):
+    p, _ = sql_project
+    off = {"voiceDenoise": "light", "floatingKeywords": False, "punchIns": False, "stickers": False,
+           "transitions": False, "sfx": False, "captionAnimation": "phrase", "captionStyle": "subtitle"}
+    r = jobs.run_inline(run_ops, p["id"], copy.deepcopy(p), [{"op": "sql_reel", "args": {"extras": off}}])
+    q = r["project"]
+    assert not [t for t in q["tracks"]["text"]["items"] if t.get("auto") == "sql_reel"]
+    assert not [e for e in q["tracks"]["effects"]["items"] if e["type"] == "punchIn"]
+    assert not [s for s in q["tracks"]["stickers"]["items"] if s.get("auto") == "sql_reel"]
+    assert all(not c.get("transition") for c in q["tracks"]["main"]["clips"])
+    assert q["workbench"]["sfx"] is False and q["audio"]["voice"]["denoise"] == "light"
+    assert q["captions"]["style"]["preset"] == "subtitle" and q["captions"]["style"]["animation"] == "phrase"
+    assert q["workbench"]["query"] == p["workbench"]["query"]  # rebuild keeps the template content

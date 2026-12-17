@@ -252,7 +252,8 @@ class Workbench:
             lh = code_size * 1.45
             n_lines = max(3, len(self.qlines))
             has_labels = any(h.get("kind") == "keyword" and h.get("label") for h in self.ev.get("highlights", []))
-            ed_h = n_lines * lh + 30 + (66 if has_labels else 0)  # a row under the code for keyword labels
+            # a row under the code for keyword labels, opened while explaining (the window has grown)
+            ed_h = n_lines * lh + 30 + (66 * grow if has_labels else 0)
             grid_top = y_ed + ed_h
             grid_bottom = H0 - 150 - 200  # caption band (200 px) above the output log (150 px)
             self._editor(img, d, y_ed, ed_h, code_size, typed, caret, hls)
@@ -385,7 +386,10 @@ class Workbench:
             for ci, c in enumerate(columns):
                 cells = [str(r[ci]) if ci < len(r) else "" for r in rows]
                 widths.append(max([fh.getlength(str(c))] + [fr.getlength(v) for v in cells]) + pad * 2)
-            if sum(widths) <= max_w or size <= 22:
+            rh = size * 1.75
+            head = size * 1.5 if title else 0
+            fits_rows = head + rh * (len(rows) + 1) <= max_h
+            if (sum(widths) <= max_w and fits_rows) or size <= 22:
                 break
             size -= 2
         rh = size * 1.75
@@ -394,6 +398,8 @@ class Workbench:
             ld.text((x0, y), title, font=font("Inter", int(size * 0.9), True), fill=_alpha(MUTED, alpha))
             y += size * 1.5
         n_fit = max(0, int((y0 + max_h - y - rh) // rh))
+        if n_fit < len(rows):  # still too many: say so instead of silently cropping
+            n_fit = max(0, n_fit - 1)
         shown = rows[:n_fit]
         tw = sum(widths)
         ld.rectangle([x0, y, x0 + tw, y + rh], fill=_alpha(GRID_HEAD, alpha))
@@ -411,6 +417,8 @@ class Workbench:
                 v = str(r[ci]) if ci < len(r) else ""
                 ld.text((col_x[ci][0] + pad, yy + rh * 0.2), v, font=fr, fill=_alpha((214, 216, 222), alpha))
         hgt = rh * (len(shown) + 1)
+        if len(shown) < len(rows):
+            ld.text((x0 + pad, y + hgt + rh * 0.2), f"+ {len(rows) - len(shown)} more rows", font=fr, fill=_alpha(MUTED, alpha))
         for xa, xb in col_x[1:]:
             ld.line([xa, y, xa, y + hgt], fill=_alpha(GRID_LINE, alpha), width=1)
         ld.rectangle([x0, y, x0 + tw, y + hgt], outline=_alpha(GRID_LINE, alpha), width=2)
@@ -582,9 +590,14 @@ def resolve_events(project: dict) -> dict:
 
 # ---------------------------------------------------------------------- output
 
+# Cached renders are keyed by this file's code too, so an app update never reuses stale frames.
+RENDERER_VERSION = hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:10]
+
+
 def spec_key(project: dict, W: int, H: int, fps: int, t0: float, t1: float) -> str:
     ev = resolve_events(project)
-    payload = json.dumps([project.get("workbench"), ev, W, H, fps, round(t0, 3), round(t1, 3), 3], sort_keys=True, default=str)
+    payload = json.dumps([project.get("workbench"), ev, W, H, fps, round(t0, 3), round(t1, 3), RENDERER_VERSION],
+                         sort_keys=True, default=str)
     return hashlib.sha1(payload.encode()).hexdigest()[:14]
 
 
@@ -632,4 +645,79 @@ def bake(project: dict, W: int, H: int, fps: int, cache: Path, t0: float = 0.0, 
     if proc.returncode != 0:
         raise RuntimeError("Workbench render failed")
     tmp.rename(out)
+    return out
+
+
+# ---------------------------------------------------------------------- sound effects
+
+def _click(sr: int, rng, dur: float = 0.012, amp: float = 0.3, tone: float = 0.0):
+    import numpy as np
+    n = int(sr * dur)
+    t = np.arange(n) / sr
+    env = np.exp(-t / (dur / 4))
+    noise = rng.standard_normal(n)
+    noise = np.convolve(noise, [0.5, 0.3, 0.2], mode="same")  # soften the top end
+    sig = noise * env
+    if tone:
+        sig = 0.6 * sig + 0.8 * np.sin(2 * np.pi * tone * t) * env
+    return (amp * sig).astype(np.float32)
+
+
+def sfx_events(wb: "Workbench", t0: float, t1: float) -> list[tuple[float, str]]:
+    """(time, kind) of the Workbench sounds: a key click per typed character, the Execute
+    click, a soft tick for each result row."""
+    out: list[tuple[float, str]] = []
+    e = wb.ev
+    ts, te = e.get("type_start"), e.get("type_end")
+    if ts is not None and te is not None and wb.query:
+        last, t = 0, ts
+        while t <= te + 0.05:
+            n = wb.typed(t)
+            if n > last:
+                if not wb.query[last:n].isspace():
+                    out.append((t, "key"))
+                last = n
+            t += 1 / 90
+    ex = e.get("execute")
+    if ex is not None and wb.result:
+        out.append((ex, "click"))
+        for i in range(len(wb.result["rows"])):
+            out.append((ex + 0.15 + i * 0.22, "row"))
+    return [(t - t0, k) for t, k in out if t0 <= t < t1]
+
+
+def sfx(project: dict, cache: Path, t0: float, t1: float, sr: int = 48000) -> Path | None:
+    """Render the Workbench sound effects for [t0, t1) to a WAV (cached)."""
+    import wave
+
+    import numpy as np
+    wb = Workbench(project)
+    evs = sfx_events(wb, t0, t1)
+    if not evs:
+        return None
+    key = hashlib.sha1(json.dumps([evs, sr, RENDERER_VERSION]).encode()).hexdigest()[:14]
+    out = cache / "workbench" / f"sfx_{key}.wav"
+    if out.is_file():
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(7)
+    buf = np.zeros(int((t1 - t0) * sr) + sr, np.float32)
+    for t, kind in evs:
+        if kind == "key":
+            s = _click(sr, rng, 0.010 + rng.random() * 0.006, 0.16 + rng.random() * 0.08)
+        elif kind == "click":
+            s = np.concatenate([_click(sr, rng, 0.008, 0.45), np.zeros(int(sr * 0.05), np.float32),
+                                _click(sr, rng, 0.008, 0.3)])
+        else:
+            s = _click(sr, rng, 0.03, 0.12, tone=1400.0)
+        i = int(t * sr)
+        j = min(len(buf), i + len(s))
+        if i < len(buf):
+            buf[i:j] += s[: j - i]
+    pcm = (np.clip(buf, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
     return out

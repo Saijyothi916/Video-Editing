@@ -27,7 +27,8 @@ from ..captions import script as sc
 from ..render.timeline import layout, map_words, total_duration
 from ..render.workbench import DEFAULT_WORKBENCH
 from ..schema import DEFAULT_COLOR, make_item
-from .ops import Ctx, ensure_analysis, op, set_caption_style
+from .ops import (Ctx, add_transitions, ensure_analysis, keywords_above_head, op, set_caption_style,
+                  zoom_on_keywords)
 from . import reel_ops
 
 LABELS = {
@@ -42,6 +43,22 @@ SPOKEN = {"SUM": {"sum", "some"}, "COUNT": {"count"}, "AVG": {"average", "avg"},
           "GROUP BY": {"group"}, "ORDER BY": {"order"}, "HAVING": {"having"}, "JOIN": {"join", "joined", "joins"},
           "INNER JOIN": {"inner"}, "LEFT JOIN": {"left"}, "ON": set(), "SELECT": {"select"}, "FROM": set(),
           "DISTINCT": {"distinct"}, "LIMIT": {"limit"}, "MAX": {"max", "maximum"}, "MIN": {"min", "minimum"}}
+# Optional extras on top of the PDF workflow. Face-changing ones are off by default: that
+# workflow found grading/denoise/smoothing made the face look unnatural.
+DEFAULT_EXTRAS = {
+    "voiceDenoise": "ai",        # off | light | strong | ai (RNNoise; falls back to strong)
+    "echo": 0.0,                 # 0..1 room-echo reduction (expander)
+    "captionStyle": "sqlreel",   # any caption preset; sqlreel = Inter 900, 58 px, amber keywords
+    "captionAnimation": "pop",   # phrase | pop | bounce | slide | fade | word | karaoke | typewriter
+    "floatingKeywords": True,    # key phrases float above your head in the face panel
+    "punchIns": True,            # quick zooms on your face on emphasised words
+    "stickers": True,            # arrow pointing at the result grid
+    "transitions": True,         # short dissolves on cuts (retakes removed, outro)
+    "sfx": True,                 # keyboard typing, Execute click and result-row ticks
+    "videoDenoise": 0,           # 0..100 (off by default: keeps the face as recorded)
+    "look": "none",              # colour look (off by default)
+    "backgroundBlur": False,     # blur behind you in the face panel (MediaPipe)
+}
 EXECUTE_WORDS = {"execute", "executed", "run", "running", "result", "results", "output"}
 OUTRO_WORDS = {"comment", "comments"}
 
@@ -247,10 +264,12 @@ def panel_framing(p: dict, split: float) -> int:
     {"question": "interview question shown from frame 0", "tables": "[{name, csv}] example tables",
      "query": "the SQL query", "challenge": "challenge question for viewers (optional)",
      "follow": "follow card text", "handle": "@handle", "script": "your script (optional, for captions)",
-     "split": "face panel height (default 0.40)", "model": "whisper size for timing (optional)"})
+     "split": "face panel height (default 0.40)", "model": "whisper size for timing (optional)",
+     "extras": f"optional extras, keys: {list(DEFAULT_EXTRAS)}"})
 def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, query: str = "",
              challenge: str = "", follow: str | None = None, handle: str = "", script: str | None = None,
-             split: float = 0.40, grow: float = 0.65, model: str | None = None, labels: dict | None = None) -> dict:
+             split: float = 0.40, grow: float = 0.65, model: str | None = None, labels: dict | None = None,
+             extras: dict | None = None) -> dict:
     if not p["tracks"]["main"]["clips"]:
         raise ValueError("Add your recording to the timeline first.")
     old = p.get("workbench") or {}
@@ -343,12 +362,80 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
         ctx.log.append(f"Outro at {t:.1f}s: Workbench slides away, face goes full screen")
     wb["events"] = to_source(layout(p), ev)
     p["workbench"] = wb
+    x = {**DEFAULT_EXTRAS, **(old.get("extras") or {}), **(extras or {})}
+    wb["extras"] = x
 
-    # 6. captions band inside the Workbench; Reel voice chain and loudness
-    p["captions"]["style"]["position"] = 0.87
-    p["audio"]["voice"].update(preset="reel", denoise="light")
+    # 6. Reel voice chain (noise removal level and echo reduction from the extras), loudness
+    p["audio"]["voice"].update(preset="reel", denoise=x["voiceDenoise"], dereverb=float(x["echo"]))
     p["audio"]["normalize"].update(enabled=True, target=-14.0, truePeak=-1.0)
+    apply_extras(ctx, p, x)
     n_hl = sum(1 for h in ev["highlights"] if h["kind"] == "keyword")
     ctx.log.append(f"Workbench timed to your speech: {len(wb['tables'])} table(s), query typed "
                    f"{ev['type_start']:.1f}–{ev['type_end']:.1f}s, {n_hl} keyword explanation(s), Execute at {ev['execute']:.1f}s")
     return p
+
+
+def apply_extras(ctx: Ctx, p: dict, x: dict) -> None:
+    """Captions, animations, effects and optional looks on top of the SQL Reel layout."""
+    wb = p["workbench"]
+    outro_t = resolve_outro(p)
+    # captions: style + animation, always in the band inside the Workbench
+    if x["captionStyle"] and x["captionStyle"] != p["captions"]["style"].get("preset"):
+        set_caption_style(ctx, p, x["captionStyle"])
+    st = p["captions"]["style"]
+    st["animation"] = x["captionAnimation"] or st.get("animation", "phrase")
+    st["position"] = 0.87
+    st["size"] = min(float(st["size"]), 80)
+    st["lines"] = 2
+    if st.get("mode") != "phrases":
+        st["maxChars"] = min(int(st.get("maxChars") or 22), 30)
+    # short dissolves on cuts (keeps the speech continuous: 0.12 s on same-take cuts)
+    if x["transitions"] and len(p["tracks"]["main"]["clips"]) > 1:
+        add_transitions(ctx, p, type="fade", duration=0.3, jump_cuts=True)
+    # animated key phrases above the head (face panel), and punch-in zooms on the face
+    p["tracks"]["text"]["items"] = [t for t in p["tracks"]["text"]["items"] if t.get("auto") != "sql_reel"]
+    if x["floatingKeywords"]:
+        from ..render.faces import FaceLookup
+        from ..render.workbench import resolve_events as _rev
+        faces = FaceLookup(p, layout(p), 1080, 1920)
+        for h in _rev(p).get("highlights", []):
+            if h.get("kind") != "keyword":
+                continue
+            pos = faces.above_head(h["start"], h["start"] + 1.6, 0.035)
+            x0, y0 = pos if pos else (540.0, 200.0)
+            p["tracks"]["text"]["items"].append(make_item(
+                "text", type="keyword", text=h["text"], start=h["start"], duration=1.8, anchor="none",
+                x=round(x0 / 1080, 4), y=round(max(0.05, y0 / 1920), 4), size=64, font="Inter Black", bold=False,
+                color="#FFB224", accent="#FFB224", bg="pill", bgColor="#000000", bgOpacity=0.6, outline=0, shadow=3,
+                animIn="pop", animOut="fade", animDuration=0.3, emphasis="float", layer=1, auto="sql_reel"))
+    p["tracks"]["effects"]["items"] = [e for e in p["tracks"]["effects"]["items"] if e.get("type") != "punchIn"]
+    if x["punchIns"] and p["captions"]["words"]:
+        zoom_on_keywords(ctx, p, every=6.0, amount=1.12)
+        if outro_t is not None:
+            p["tracks"]["effects"]["items"] = [e for e in p["tracks"]["effects"]["items"]
+                                               if e.get("type") != "punchIn" or e["start"] + e["duration"] <= outro_t]
+    # arrow at the result grid
+    p["tracks"]["stickers"]["items"] = [s for s in p["tracks"]["stickers"]["items"] if s.get("auto") != "sql_reel"]
+    from ..render.workbench import resolve_events
+    ev = resolve_events(p)
+    if x["stickers"] and ev.get("execute") is not None and (wb.get("result") or {}).get("rows"):
+        end = min(ev["execute"] + 3.2, ev.get("challenge") or 1e9, outro_t or 1e9)
+        if end - ev["execute"] > 1.2:
+            p["tracks"]["stickers"]["items"].append(make_item(
+                "stickers", shape="arrow", start=ev["execute"] + 0.9, duration=end - ev["execute"] - 0.9,
+                x=0.8, y=0.72, size=150, rotation=180, color="#FFB224", outline="#000000", anim="point",
+                direction="left", auto="sql_reel"))
+    wb["sfx"] = bool(x["sfx"])
+    # optional looks (off by default: the face stays as recorded)
+    for c in p["tracks"]["main"]["clips"]:
+        c["color"]["denoise"] = int(x["videoDenoise"] or 0)
+        c["color"]["look"] = x["look"] or "none"
+        c["background"]["mode"] = "blur" if x["backgroundBlur"] else "none"
+    on = [k for k in ("floatingKeywords", "punchIns", "stickers", "transitions", "sfx") if x[k]]
+    ctx.log.append(f"Extras: voice noise removal {x['voiceDenoise']}, captions {st['preset']}/{st['animation']}"
+                   + (f", {', '.join(on)}" if on else ""))
+
+
+def resolve_outro(p: dict) -> float | None:
+    from ..render.workbench import resolve_events
+    return resolve_events(p).get("outro")

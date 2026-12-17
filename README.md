@@ -178,6 +178,22 @@ screen in the bottom 60%, edge to edge.
 | Cover and final checks | Frame 0 is saved as a cover JPG and embedded in the MP4. Every export is then checked on the file itself: true aspect, no black bars (every 0.5 s), loudness and true peak, duration, face colour against the original, captions shown during speech, captions not over 2 lines and not over the face. You also get an editable Instagram caption draft | FFmpeg, NumPy | Local | The checks measure the file. Fix anything flagged and export again |
 | Review stills | Exact frames at every scene change and caption, as one contact sheet. Media → "Frames" shows a contact sheet of the source clip | Pillow | Local | — |
 
+**Extras (section 4 of the tab).** Everything else in the editor can be added to a SQL Reel. These are on by
+default:
+- noise removal (AI RNNoise, or off, light or strong) and optional echo reduction, inside the Reel voice chain;
+- word-by-word "pop" captions (any caption style and animation can be chosen);
+- the explained keywords ("GROUP BY", "SUM", …) floating above your head as you explain them;
+- punch-in zooms on your face on emphasised words;
+- an arrow pointing at the result grid;
+- short dissolves on cuts;
+- sound effects: a keyboard click for each typed character, the Execute click and a soft tick per result row.
+
+The sound effects are generated in code and mixed under your voice before loudness normalisation.
+
+Video denoise, colour looks and background blur are available but **off by default**, because that
+workflow found they made the face look unnatural. Turn everything off to get the workflow exactly as
+in the PDF.
+
 Event times are stored in recording time, so they stay in sync if you trim later. The "Timing"
 list lets you jump to each event and move it to the playhead.
 

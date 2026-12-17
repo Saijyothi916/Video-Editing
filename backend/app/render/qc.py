@@ -116,7 +116,13 @@ def run(project: dict, path: str, opts: dict, base_size: tuple[int, int]) -> dic
     faces = FaceLookup(project, placed, W, H) if W and H else None
     diffs = []
     if faces:
-        sample = [t for t in times[1::3] if faces.at(t)][:6]
+        def untouched(t: float) -> bool:  # no zoom/shake effect and no graphic at this moment
+            for k in ("effects", "text", "stickers"):
+                for it in project["tracks"][k]["items"]:
+                    if it["start"] - 0.3 <= t < it["start"] + it["duration"] + 0.3:
+                        return False
+            return True
+        sample = [t for t in times[1::2] if untouched(t) and faces.at(t)][:6]
         for t in sample:
             pl = active_clip(placed, t)
             a = project["assets"].get(pl.clip["assetId"]) or {}

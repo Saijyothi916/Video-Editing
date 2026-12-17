@@ -26,15 +26,29 @@ PRESETS = {
 
 
 def reel_chain(v: dict) -> list[str]:
-    """The SQL-Reel voice chain, exactly as in that workflow:
-    high-pass 80 Hz → light noise reduction → gentle expander (room tail) → warmth +1.5 dB
-    @ 200 Hz → mud −1.5 dB @ 380 Hz → presence +2 dB @ 3.2 kHz → de-harsh −1.2 dB @ 7.2 kHz
-    → 2.5:1 compression. (Loudness −14 LUFS / −1 dBTP is applied to the final mix.)"""
-    fl = ["highpass=f=80:poles=2", "afftdn=nr=10:nf=-45:tn=1",
-          "agate=threshold=0.015:ratio=1.8:range=0.4:attack=5:release=140:knee=4",
-          "equalizer=f=200:t=q:w=1.0:g=1.5", "equalizer=f=380:t=q:w=1.2:g=-1.5",
-          "equalizer=f=3200:t=q:w=1.0:g=2", "equalizer=f=7200:t=q:w=1.4:g=-1.2",
-          "acompressor=threshold=0.1:ratio=2.5:attack=10:release=180:makeup=1.3:knee=3"]
+    """The SQL-Reel voice chain: high-pass 80 Hz → noise reduction → gentle expander (room
+    tail) → warmth +1.5 dB @ 200 Hz → mud −1.5 dB @ 380 Hz → presence +2 dB @ 3.2 kHz →
+    de-harsh −1.2 dB @ 7.2 kHz → 2.5:1 compression. (Loudness −14 LUFS / −1 dBTP is applied
+    to the final mix.) Noise reduction is "light" as in that workflow by default; it can be
+    turned up to strong or AI (RNNoise), and echo reduction (`dereverb`) strengthens the expander."""
+    fl = ["highpass=f=80:poles=2"]
+    dn = v.get("denoise", "light")
+    if dn == "ai" and not rnnoise_available():
+        dn = "strong"
+    if dn == "ai":
+        fl += [f"arnndn=m='{esc_filter_path(RNNOISE_MODEL)}':mix=0.9", "afftdn=nr=6:nf=-50:tn=1"]
+    elif dn == "strong":
+        fl += ["afftdn=nr=20:nf=-40:tn=1", "anlmdn=s=3:p=0.002:r=0.006:m=11"]
+    elif dn == "light":
+        fl.append("afftdn=nr=10:nf=-45:tn=1")
+    dr = float(v.get("dereverb") or 0)
+    fl.append(f"agate=threshold={f(0.015 + 0.015 * dr)}:ratio={f(1.8 + 2.5 * dr)}:range={f(max(0.08, 0.4 - 0.3 * dr))}"
+              f":attack=5:release={int(140 - 60 * dr)}:knee=4")
+    fl += ["equalizer=f=200:t=q:w=1.0:g=1.5", "equalizer=f=380:t=q:w=1.2:g=-1.5",
+           "equalizer=f=3200:t=q:w=1.0:g=2", "equalizer=f=7200:t=q:w=1.4:g=-1.2",
+           "acompressor=threshold=0.1:ratio=2.5:attack=10:release=180:makeup=1.3:knee=3"]
+    if v.get("deess"):
+        fl.append("deesser=i=0.3:m=0.5:f=0.5")
     vol = float(v.get("volume") if v.get("volume") is not None else 1)
     if abs(vol - 1) > 1e-3:
         fl.append(f"volume={f(vol)}")
