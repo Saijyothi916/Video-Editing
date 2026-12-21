@@ -47,6 +47,56 @@ CAPTION_PRESETS = {
                 "hlColor": "#FFB224", "activeColor": "#FFFFFF", "highlightActive": False, "outline": 0,
                 "outlineColor": "#000000", "shadow": 3, "bg": "none", "animation": "phrase", "mode": "phrases",
                 "maxWords": 40, "maxChars": 90, "hlScale": 1.0, "lines": 2, "position": 0.865},
+    # ---- Instagram styles
+    "hype": {"font": "Montserrat", "bold": True, "size": 92, "uppercase": True, "color": "#FFFFFF",
+             "hlColor": "#FFE600", "activeColor": "#2BE36B", "highlightActive": True, "outline": 8,
+             "outlineColor": "#000000", "shadow": 2, "bg": "none", "animation": "pop", "maxWords": 2,
+             "maxChars": 16, "hlScale": 1.2, "lines": 1, "position": 0.66},
+    "beast": {"font": "Anton", "bold": False, "size": 118, "uppercase": True, "color": "#FFFFFF",
+              "hlColor": "#FF3B3B", "activeColor": "#FFE600", "highlightActive": True, "outline": 10,
+              "outlineColor": "#000000", "shadow": 5, "bg": "none", "animation": "zoom", "maxWords": 1,
+              "maxChars": 14, "hlScale": 1.0, "lines": 1, "position": 0.62},
+    "clean-box": {"font": "Inter", "bold": True, "size": 58, "uppercase": False, "color": "#FFFFFF",
+                  "hlColor": "#7FE3FF", "activeColor": "#7FE3FF", "highlightActive": True, "outline": 0,
+                  "outlineColor": "#000000", "shadow": 0, "bg": "box", "bgColor": "#0B0B0F", "bgOpacity": 0.62,
+                  "animation": "fade", "maxWords": 6, "maxChars": 32, "hlScale": 1.0, "lines": 2, "position": 0.78},
+    "elegant": {"font": "Playfair Display", "bold": True, "size": 76, "uppercase": False, "color": "#FDF6E3",
+                "hlColor": "#E9B96E", "activeColor": "#FDF6E3", "highlightActive": False, "outline": 0,
+                "outlineColor": "#000000", "shadow": 4, "bg": "none", "animation": "blur", "maxWords": 4,
+                "maxChars": 26, "hlScale": 1.0, "lines": 2, "position": 0.72},
+    "handwritten": {"font": "Permanent Marker", "bold": False, "size": 80, "uppercase": False, "color": "#FFFFFF",
+                    "hlColor": "#FF6B6B", "activeColor": "#FFD84D", "highlightActive": True, "outline": 5,
+                    "outlineColor": "#000000", "shadow": 3, "bg": "none", "animation": "rotate", "maxWords": 3,
+                    "maxChars": 20, "hlScale": 1.08, "lines": 1, "position": 0.7},
+    "yellow-box": {"font": "Montserrat", "bold": True, "size": 74, "uppercase": True, "color": "#FFFFFF",
+                   "hlColor": "#FFE600", "activeColor": "#FFE600", "highlightActive": True, "outline": 5,
+                   "outlineColor": "#000000", "shadow": 0, "bg": "pill", "bgColor": "#FFE600", "bgOpacity": 1.0,
+                   "pillText": "#111111", "animation": "word", "maxWords": 3, "maxChars": 20, "hlScale": 1.0,
+                   "lines": 1, "position": 0.7},
+    "hollow": {"font": "Archivo Black", "bold": False, "size": 96, "uppercase": True, "color": "#FFFFFF",
+               "hlColor": "#FFE600", "activeColor": "#FFFFFF", "highlightActive": True, "outline": 4,
+               "outlineColor": "#FFFFFF", "shadow": 0, "fillOpacity": 0.0, "bg": "none", "animation": "pop",
+               "maxWords": 2, "maxChars": 14, "hlScale": 1.06, "lines": 1, "position": 0.66},
+    "one-word": {"font": "Anton", "bold": False, "size": 140, "uppercase": True, "color": "#FFFFFF",
+                 "hlColor": "#FFE600", "activeColor": "#FFFFFF", "highlightActive": False, "outline": 9,
+                 "outlineColor": "#000000", "shadow": 4, "bg": "none", "animation": "zoom", "maxWords": 1,
+                 "maxChars": 12, "hlScale": 1.0, "lines": 1, "position": 0.6},
+    "comic": {"font": "Archivo Black", "bold": False, "size": 84, "uppercase": True, "color": "#FFE600",
+              "hlColor": "#FF4D4D", "activeColor": "#FFFFFF", "highlightActive": True, "outline": 9,
+              "outlineColor": "#000000", "shadow": 6, "bg": "none", "animation": "drop", "maxWords": 2,
+              "maxChars": 16, "hlScale": 1.1, "lines": 1, "position": 0.68},
+    "shake": {"font": "Anton", "bold": False, "size": 98, "uppercase": True, "color": "#FFFFFF",
+              "hlColor": "#FF2E63", "activeColor": "#FF2E63", "highlightActive": True, "outline": 7,
+              "outlineColor": "#000000", "shadow": 3, "bg": "none", "animation": "shake", "maxWords": 2,
+              "maxChars": 14, "hlScale": 1.12, "lines": 1, "position": 0.66},
+    "pink-glow": {"font": "Montserrat", "bold": True, "size": 82, "uppercase": True, "color": "#FFFFFF",
+                  "hlColor": "#FF8AD8", "activeColor": "#FF8AD8", "highlightActive": True, "outline": 4,
+                  "outlineColor": "#FF2E9A", "shadow": 0, "glow": True, "bg": "none", "animation": "slide",
+                  "maxWords": 3, "maxChars": 18, "hlScale": 1.1, "lines": 1, "position": 0.68},
+    "telugu-pop": {"font": "Inter Black", "bold": False, "size": 80, "uppercase": False, "color": "#FFFFFF",
+                   "hlColor": "#FFD400", "activeColor": "#FFD400", "highlightActive": True, "outline": 6,
+                   "outlineColor": "#000000", "shadow": 3, "bg": "none", "animation": "pop", "maxWords": 3,
+                   "maxChars": 22, "hlScale": 1.1, "lines": 2, "position": 0.7},
     "typewriter": {"font": "Space Mono", "bold": True, "size": 58, "uppercase": False, "color": "#FFFFFF",
                    "hlColor": "#FF5C5C", "activeColor": "#FFFFFF", "highlightActive": False, "outline": 0,
                    "outlineColor": "#000000", "shadow": 0, "bg": "box", "bgColor": "#111111", "bgOpacity": 0.8,
@@ -281,6 +331,8 @@ def caption_events(doc: AssDoc, project: dict, placed_clips: list[Placed]) -> No
         c_end = max(ch[-1]["end"] + 0.05, min(nxt, ch[-1]["end"] + 0.7))
         if c_end - c_start < 0.3:
             c_end = c_start + 0.3
+        if ci + 1 < len(chunks) and nxt > c_start + 0.05:
+            c_end = min(c_end, nxt)  # never overlap the next caption
         items, widths, line_h, y0 = _layout_chunk(ch, style, W, H)
         if bg == "box":
             pad_x, pad_y = size * 0.35, size * 0.18
@@ -308,10 +360,14 @@ def caption_events(doc: AssDoc, project: dict, placed_clips: list[Placed]) -> No
                         f"{{\\an5\\pos({x:.1f},{y:.1f}){font_tags(fam, size, bold, fill, outline, oc, shadow)}"
                         f"\\2c{ass_color(color)}\\fad(100,60)\\k{delay}\\kf{dur}}}{txt}")
                 continue
+            fill_a = ass_alpha(float(style["fillOpacity"])) if style.get("fillOpacity") is not None and \
+                float(style["fillOpacity"]) < 1 else "&H00&"
+            glow = "\\blur3" if style.get("glow") else ""
             if anim == "phrase":  # whole phrase fades in together, no per-word animation
                 doc.add(3, c_start, c_end, f"{{\\an5\\pos({x:.1f},{y:.1f}){tags}\\fad(120,90)}}{txt}")
                 continue
-            appear = w["start"] if anim in ("pop", "bounce", "slide", "fade", "typewriter") else c_start
+            appear = w["start"] if anim in ("pop", "bounce", "slide", "fade", "typewriter", "zoom", "drop", "rotate",
+                                            "blur", "shake") else c_start
             appear = max(c_start, min(appear, act_end - 0.02))
             pieces = []
             if appear < w["start"] - 0.01:
@@ -325,8 +381,9 @@ def caption_events(doc: AssDoc, project: dict, placed_clips: list[Placed]) -> No
                 scale = hl_scale if active else 100
                 col = (hl if w.get("hl") else act) if active else base_color
                 if bg == "pill":
-                    col = color
-                body = f"\\an5\\pos({x:.1f},{y:.1f}){font_tags(fam, size, bold, col, outline, oc, shadow)}"
+                    col = (style.get("pillText") or color) if active else color
+                alpha = "&H00&" if active else fill_a  # hollow styles: only the spoken word is filled
+                body = f"\\an5\\pos({x:.1f},{y:.1f}){font_tags(fam, size, bold, col, outline, oc, shadow, alpha)}{glow}"
                 first = pi == 0
                 if first and anim == "pop":
                     body += (f"\\fscx{scale * 0.5:.0f}\\fscy{scale * 0.5:.0f}\\alpha&HFF&"
@@ -339,6 +396,23 @@ def caption_events(doc: AssDoc, project: dict, placed_clips: list[Placed]) -> No
                 elif first and anim == "slide":
                     body = body.replace(f"\\pos({x:.1f},{y:.1f})", f"\\move({x:.1f},{y + size * 0.45:.1f},{x:.1f},{y:.1f},0,160)")
                     body += f"\\fscx{scale:.0f}\\fscy{scale:.0f}\\fad(150,0)"
+                elif first and anim == "zoom":  # lands from big
+                    body += (f"\\fscx{scale * 1.7:.0f}\\fscy{scale * 1.7:.0f}\\alpha&HFF&\\t(0,60,\\alpha&H00&)"
+                             f"\\t(0,170,0.6,\\fscx{scale:.0f}\\fscy{scale:.0f})")
+                elif first and anim == "drop":  # falls in from above and squashes on landing
+                    body = body.replace(f"\\pos({x:.1f},{y:.1f})", f"\\move({x:.1f},{y - size * 0.95:.1f},{x:.1f},{y:.1f},0,170)")
+                    body += (f"\\fscx{scale:.0f}\\fscy{scale:.0f}\\fad(70,0)\\t(170,230,\\fscx{scale * 1.08:.0f}"
+                             f"\\fscy{scale * 0.86:.0f})\\t(230,300,\\fscx{scale:.0f}\\fscy{scale:.0f})")
+                elif first and anim == "rotate":  # tilted pop
+                    body += (f"\\frz-14\\fscx{scale * 0.55:.0f}\\fscy{scale * 0.55:.0f}\\alpha&HFF&\\t(0,80,\\alpha&H00&)"
+                             f"\\t(0,180,\\frz0\\fscx{scale:.0f}\\fscy{scale:.0f})")
+                elif first and anim == "blur":  # comes into focus
+                    body += f"\\fscx{scale:.0f}\\fscy{scale:.0f}\\blur12\\alpha&HFF&\\t(0,200,\\blur0\\alpha&H00&)"
+                elif anim == "shake" and active:  # pops in, then wiggles while it is said
+                    body += (f"\\fscx{scale:.0f}\\fscy{scale:.0f}" + ("\\alpha&HFF&\\t(0,50,\\alpha&H00&)" if first else "")
+                             + "\\t(0,60,\\frz6)\\t(60,120,\\frz-6)\\t(120,180,\\frz4)\\t(180,240,\\frz0)")
+                elif first and anim == "shake":
+                    body += f"\\fscx{scale:.0f}\\fscy{scale:.0f}\\fad(80,0)"
                 elif first and anim == "fade":
                     body += f"\\fscx{scale:.0f}\\fscy{scale:.0f}\\fad(160,0)"
                 elif first and anim == "word" and k == 0:

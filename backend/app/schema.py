@@ -113,6 +113,9 @@ DEFAULT_CAPTION_STYLE = {
     "animation": "pop",  # word | karaoke | pop | bounce | slide | fade | typewriter | phrase | none
     "mode": "words",     # words (from speech) | phrases (from your script, see captions/script.py)
     "maxWords": 3, "maxChars": 22, "hlScale": 1.18, "lines": 1,
+    "fillOpacity": None,  # 0 = hollow letters (outline only); the spoken word is always filled
+    "glow": False,        # soft glow around the outline
+    "pillText": None,     # text colour of the spoken word on its "pill" box
 }
 
 DEFAULT_CAPTIONS = {

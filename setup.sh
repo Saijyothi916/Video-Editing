@@ -15,6 +15,8 @@ if [[ "$(uname)" == "Linux" ]] && ! ldconfig -p 2>/dev/null | grep -q libEGL.so.
 fi
 python3 -m pip install -r backend/requirements.txt
 (cd frontend && npm install --no-audit --no-fund && npm run build)
+# animation clips: the templates' libraries (GSAP, three.js); HyperFrames is fetched by npx on first use
+(cd backend/app/anims/kit && npm install --no-audit --no-fund)
 
 if [[ "${1:-}" == "--rnnoise" ]]; then
   mkdir -p data/models/rnnoise

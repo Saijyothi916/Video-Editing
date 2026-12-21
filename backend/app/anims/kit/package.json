@@ -1,0 +1,6 @@
+{
+  "name": "reel-studio-animation-kit",
+  "private": true,
+  "description": "Libraries the animation templates load (installed by setup.sh / the Docker image).",
+  "dependencies": { "three": "0.169.0", "gsap": "3.12.5" }
+}

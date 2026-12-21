@@ -84,7 +84,10 @@ def _full(pid: str, project: dict | None) -> dict:
 @app.get("/api/health")
 def health():
     from .assistant.planner import claude_available
+    from .anims.render import available
+    anim_ok, anim_why = available()
     return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None, "gpuEncoders": hw_encoders(),
+            "animations": anim_ok, "animationsNote": anim_why,
             "whisperModel": WHISPER_MODEL, "rnnoise": rnnoise_available(), "claude": claude_available()}
 
 
@@ -96,6 +99,7 @@ def catalog():
         "exportPresets": exporter.PRESETS, "resolutions": list(exporter.RESOLUTIONS), "whisperModels": MODEL_SIZES,
         "ops": describe_ops(),
         "fx": __import__("app.fx.catalog", fromlist=["catalog"]).catalog(),
+        "animations": __import__("app.anims.render", fromlist=["catalog"]).catalog(),
         "defaults": {"clip": schema.DEFAULT_CLIP, "overlay": schema.DEFAULT_OVERLAY_CLIP,
                      "audio": schema.DEFAULT_AUDIO_CLIP, "text": schema.DEFAULT_TEXT,
                      "stickers": schema.DEFAULT_STICKER, "effects": schema.DEFAULT_EFFECT, "fx": schema.DEFAULT_FX},
@@ -301,6 +305,35 @@ def preview(pid: str, body: dict = Body(...)):
     t0, t1 = float(body.get("t0") or 0), float(body.get("t1") or 10)
     return jobs.submit("preview", exporter.render_preview, pid, p, t0, t1, project=pid,
                        label="Preview render").to_dict()
+
+
+@app.post("/api/projects/{pid}/animations")
+def make_animation(pid: str, body: dict = Body(...)):
+    """Render one of the template animations and import it as a media clip."""
+    from .anims import render as anims
+    _project_or_404(pid)
+    kind, raw = body.get("kind"), body.get("spec") or {}
+    try:
+        anims.validate(kind, raw)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    ok, why = anims.available()
+    if not ok:
+        raise HTTPException(503, why)
+
+    def work(job):
+        mp4, spec = anims.render(kind, raw, storage.cache_dir(pid), job)
+        aid = uid("m_")
+        d = storage.media_dir(pid, aid)
+        dst = d / "source.mp4"
+        shutil.copy(mp4, dst)
+        name = f"{anims.ANIMATIONS[kind]['label']}.mp4"
+        storage.update_asset(pid, aid, id=aid, name=name, path=str(dst), status="queued", ready=False,
+                             added=time.time(), animation={"kind": kind, "spec": spec})
+        job.update(0.9, "Importing the clip")
+        return ingest(job, pid, aid, str(dst))
+
+    return jobs.submit("animation", work, project=pid, label=f"Animation: {anims.ANIMATIONS[kind]['label']}").to_dict()
 
 
 @app.post("/api/projects/{pid}/review")

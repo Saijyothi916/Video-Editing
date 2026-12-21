@@ -4,8 +4,9 @@ import { useEditor } from "../../state/store";
 import type { CaptionStyle } from "../../types";
 import { Color, Hint, Section, Segmented, Select, Slider, Toggle } from "../../ui/controls";
 
-const ANIMS: [string, string][] = [["pop", "Pop"], ["bounce", "Bounce"], ["slide", "Slide"], ["fade", "Fade"], ["word", "Word by word"],
-  ["karaoke", "Karaoke"], ["typewriter", "Typewriter"], ["none", "None"]];
+export const ANIMS: [string, string][] = [["pop", "Pop"], ["bounce", "Bounce"], ["zoom", "Zoom in (lands big)"], ["drop", "Drop from above"],
+  ["rotate", "Tilted pop"], ["shake", "Shake on the word"], ["blur", "Blur into focus"], ["slide", "Slide up"], ["fade", "Fade"],
+  ["word", "Word by word"], ["karaoke", "Karaoke fill"], ["typewriter", "Typewriter"], ["phrase", "Whole phrase fade"], ["none", "None"]];
 
 export default function CaptionsPanel() {
   const ed = useEditor();
@@ -48,7 +49,8 @@ export default function CaptionsPanel() {
         <div className="preset-grid">
           {Object.entries(catalog.captionPresets).map(([k, ps]) => (
             <button key={k} className={`cap-preset ${st.preset === k ? "on" : ""}`} onClick={() => update((pp) => {
-              pp.captions.style = { ...pp.captions.style, ...structuredClone(ps), preset: k } as CaptionStyle;
+              pp.captions.style = { ...pp.captions.style, mode: "words", fillOpacity: null, glow: false, pillText: null,
+                ...structuredClone(ps), preset: k } as unknown as CaptionStyle;
             })}>
               <span style={{
                 fontFamily: `"${ps.font}"`, fontWeight: ps.bold ? 700 : 400, color: ps.color,
@@ -78,6 +80,9 @@ export default function CaptionsPanel() {
         <Color label="Outline colour" value={st.outlineColor} onChange={(v) => setStyle({ outlineColor: v }, "cap-oc")} />
         <Slider label="Shadow" value={st.shadow} min={0} max={10} onChange={(v) => setStyle({ shadow: v }, "cap-sh")} />
         <Segmented label="Background" value={st.bg} onChange={(v) => setStyle({ bg: v })} options={[["none", "None"], ["box", "Box"], ["pill", "Word pill"]]} />
+        {st.bg === "pill" && <Color label="Text on the box" value={(st as any).pillText || st.color} onChange={(v) => setStyle({ pillText: v } as any, "cap-pt")} />}
+        <Toggle label="Hollow text (spoken word filled)" value={(st as any).fillOpacity === 0} onChange={(v) => setStyle({ fillOpacity: v ? 0 : null } as any)} />
+        <Toggle label="Glow" value={!!(st as any).glow} onChange={(v) => setStyle({ glow: v } as any)} />
         {st.bg !== "none" && <Color label="Background colour" value={st.bgColor} onChange={(v) => setStyle({ bgColor: v }, "cap-bg")} />}
         {st.bg === "box" && <Slider label="Background opacity" value={st.bgOpacity} min={0} max={1} step={0.05} onChange={(v) => setStyle({ bgOpacity: v }, "cap-bgo")} />}
       </Section>

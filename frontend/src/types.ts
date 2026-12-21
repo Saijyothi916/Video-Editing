@@ -143,7 +143,7 @@ export interface Catalog {
   fx: FxInfo[];
 }
 
-export interface Health { ok: boolean; ffmpeg: boolean; gpuEncoders: Record<string, boolean>; whisperModel: string; rnnoise: boolean; claude: boolean }
+export interface Health { animations?: boolean; animationsNote?: string; ok: boolean; ffmpeg: boolean; gpuEncoders: Record<string, boolean>; whisperModel: string; rnnoise: boolean; claude: boolean }
 
 export type Selection =
   | { kind: "main" | "overlay" | "audio" | "text" | "stickers" | "effects" | "fx"; id: string }

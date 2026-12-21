@@ -217,6 +217,26 @@ spotlight with "SQL" when I say data".
 The `animations/` and `video-editor/` folders of that repository are not included. They are Claude Code skills where
 Claude writes each animation scene (three.js/Node) or drives the edit, so they don't work as one-click effects on footage.
 
+### 12. Instagram caption styles (21) and animations (13)
+
+Caption presets: creator, hype (green spoken word), beast and one-word (one huge word), bounce, pill, yellow-box
+(black text on a yellow box), hollow (outline, the spoken word fills in), clean-box, elegant (serif), handwritten, comic,
+shake, neon, pink-glow, karaoke, minimal, subtitle, typewriter, telugu-pop and sqlreel. Animations: pop, bounce, zoom,
+drop, tilted pop, shake, blur-in, slide, fade, word-by-word, karaoke fill, typewriter, phrase. Every style's font, colours,
+outline, glow, hollow letters, box and position can be changed in the Captions tab. All are drawn by libass, locally.
+
+### 13. Animation clips (no footage)
+
+The **▶ Animations** tab makes short 1080×1920 clips from the 8 template animations of claude-animation-skills (by Artem
+Novitckii, MIT): growth graph, 3D map route, 3D exploded view, minimal steps, branching tree, flat-vector space scene,
+low-poly scene and voxel build. Fill in the words and numbers. The template is rendered by HyperFrames in a headless
+Chrome, then the clip is added to your media and timeline.
+
+| | |
+|---|---|
+| Local/API | Local. Needs Node.js (included in the Docker image; `setup.sh` installs the libraries) |
+| Limitations | 2D animations take ~10 s. 3D scenes (map route, exploded view, low-poly, voxel) render WebGL on the CPU without a GPU: 2–4 minutes. The scenes are fixed designs: you change the words, numbers and colours, not the 3D models. The stick-figure and 3D-film skills of that repository are not included: Claude writes each of those scenes as code |
+
 ## Tests
 
 ```bash

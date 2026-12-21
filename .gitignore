@@ -1,6 +1,8 @@
 data/
 backend/tests/media/
 frontend/node_modules/
+backend/app/anims/kit/node_modules/
+backend/app/anims/kit/package-lock.json
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/

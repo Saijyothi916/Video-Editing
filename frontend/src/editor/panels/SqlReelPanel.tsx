@@ -6,6 +6,7 @@ import { useEditor } from "../../state/store";
 import type { Project, Workbench } from "../../types";
 import { Hint, Section, Segmented, Select, Slider, Text, Toggle } from "../../ui/controls";
 import { rippleDeleteRange } from "../actions";
+import { ANIMS } from "./CaptionsPanel";
 
 const EXAMPLE = {
   question: "Total salary per department?",
@@ -131,8 +132,7 @@ export default function SqlReelPanel() {
         <Select label="Caption style" value={extras.captionStyle} onChange={(v) => setX("captionStyle", v)}
           options={Object.keys(ed.catalog.captionPresets).map((k) => [k, k === "sqlreel" ? "sqlreel (workflow: Inter 900, amber keywords)" : k] as [string, string])} />
         <Select label="Caption animation" value={extras.captionAnimation} onChange={(v) => setX("captionAnimation", v)}
-          options={[["phrase", "Phrase fade (workflow)"], ["pop", "Pop word by word"], ["bounce", "Bounce"], ["slide", "Slide up"], ["fade", "Fade word by word"],
-            ["word", "Word by word"], ["karaoke", "Karaoke"], ["typewriter", "Typewriter"]]} />
+          options={ANIMS.filter(([k]) => k !== "none").map(([k, l]) => [k, k === "phrase" ? "Phrase fade (workflow)" : l] as [string, string])} />
         <Toggle label="Keywords float above my head" value={extras.floatingKeywords} onChange={(v) => setX("floatingKeywords", v)} />
         <Toggle label="Punch-in zooms on emphasis" value={extras.punchIns} onChange={(v) => setX("punchIns", v)} />
         <Toggle label="Arrow pointing at the result" value={extras.stickers} onChange={(v) => setX("stickers", v)} />

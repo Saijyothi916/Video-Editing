@@ -152,7 +152,8 @@ def add_captions(ctx: Ctx, p: dict, language: str = "auto", style: str | None = 
 @op("set_caption_style", "Switch caption look.", {"style": f"one of {list(CAPTION_PRESETS)}"})
 def set_caption_style(ctx: Ctx, p: dict, style: str = "creator") -> dict:
     preset = CAPTION_PRESETS.get(style) or CAPTION_PRESETS["creator"]
-    p["captions"]["style"] = {**p["captions"]["style"], "mode": "words", **preset,
+    p["captions"]["style"] = {**p["captions"]["style"], "mode": "words", "fillOpacity": None, "glow": False,
+                              "pillText": None, **preset,
                               "preset": style if style in CAPTION_PRESETS else "creator"}
     if p["captions"].get("language") == "te":
         p["captions"]["style"]["uppercase"] = False

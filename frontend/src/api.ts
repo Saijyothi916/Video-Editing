@@ -52,6 +52,7 @@ export const api = {
   sqlRun: (pid: string, tables: { name: string; csv: string }[], query: string) =>
     req<{ tables: { name: string; columns: string[]; rows: (string | number)[][] }[]; result: { columns: string[]; rows: (string | number)[][]; error: string | null } }>(
       "POST", `/api/projects/${pid}/sql/run`, { tables, query }),
+  animation: (pid: string, kind: string, spec: object) => req<Job>("POST", `/api/projects/${pid}/animations`, { kind, spec }),
   review: (p: Project) => req<Job>("POST", `/api/projects/${p.id}/review`, { project: p }),
   preview: (p: Project, t0: number, t1: number) => req<Job>("POST", `/api/projects/${p.id}/preview`, { project: p, t0, t1 }),
   export: (p: Project, options: object) => req<Job>("POST", `/api/projects/${p.id}/export`, { project: p, options }),
