@@ -104,12 +104,15 @@ def test_whisper_transcribes_with_word_timing(captioned):
 def test_every_caption_preset_renders(captioned, preset):
     p = copy.deepcopy(captioned)
     p, _ = ops(p, {"op": "set_caption_style", "args": {"style": preset}})
-    w = map_words(p)[3]
-    a = frame_rgb(ex.render_frame(p["id"], p, (w["start"] + w["end"]) / 2, 360))
     p2 = copy.deepcopy(p)
     p2["captions"]["enabled"] = False
-    b = frame_rgb(ex.render_frame(p["id"], p2, (w["start"] + w["end"]) / 2, 360))
-    assert np.abs(a.astype(int) - b.astype(int)).mean() > 0.3, "caption pixels expected"
+    diff = 0.0
+    # word 4, and a long word for the one-word presets (a short word like "a" is only a few pixels)
+    for w in (map_words(p)[3], max(map_words(p)[:10], key=lambda x: len(x["text"]))):
+        a = frame_rgb(ex.render_frame(p["id"], p, (w["start"] + w["end"]) / 2, 360))
+        b = frame_rgb(ex.render_frame(p["id"], p2, (w["start"] + w["end"]) / 2, 360))
+        diff = max(diff, np.abs(a.astype(int) - b.astype(int)).mean())
+    assert diff > 0.3, "caption pixels expected"
 
 
 def test_text_stickers_and_face_keywords_render(captioned):

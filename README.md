@@ -158,7 +158,7 @@ S, Del, Ctrl+D, Ctrl+Z, Ctrl+Shift+Z, ←/→ (Shift for 1 s), Home/End.
 | Format | MP4, H.264 High, BT.709 tags, AAC 320 kbps 48 kHz, faststart |
 | Encoder | NVENC, Quick Sync or VideoToolbox when the machine has them (detected by a test encode), otherwise libx264. Falls back to the CPU if the GPU encode fails |
 
-### 10. SQL Interview Reel template (the "SQL Reel" tab)
+### 10. SQL Interview Reel template (the "Explainer" tab, screen "SQL Workbench")
 
 The complete workflow from the GROUP BY / JOIN Reels, as one template. You give it one
 continuous take, your script, the interview question, example tables (CSV) and the SQL query.
@@ -236,6 +236,25 @@ Chrome, then the clip is added to your media and timeline.
 |---|---|
 | Local/API | Local. Needs Node.js (included in the Docker image; `setup.sh` installs the libraries) |
 | Limitations | 2D animations take ~10 s. 3D scenes (map route, exploded view, low-poly, voxel) render WebGL on the CPU without a GPU: 2–4 minutes. The scenes are fixed designs: you change the words, numbers and colours, not the 3D models. The stick-figure and 3D-film skills of that repository are not included: Claude writes each of those scenes as code |
+
+### 14. Explainer screens: AI chat, marketing dashboard, ads manager (the "Explainer" tab)
+
+The same face-on-top split layout as the SQL Reel, with another animated screen below. Pick it under
+**Screen below your face**; everything is timed from your speech (Whisper word times):
+
+- **AI chat**: a generic assistant chat. Your prompt is typed while you say it, Send, the answer streams in,
+  and the answer's phrases you say on camera light up. You write the answer (or paste a real one): the app
+  does not call any AI service for it.
+- **Marketing dashboard**: up to 4 KPI tiles (`label | value | change`) count up when you say their label, a
+  line chart and a bar chart draw in when mentioned, later mentions box them, then an insight strip.
+- **Ads manager**: up to 4 campaign rows (`name | budget | results | cost per result | on/off`) slide in and
+  switch on when you name them, "budget" / "results" / "cost" box those columns, an ad preview card, and
+  saying "publish" presses Publish ("Published N campaigns · in review").
+
+These are generic looks drawn by the app (Pillow, like the Workbench). They are deliberately **not** copies of
+any real product's interface, logo or name (no Meta/ChatGPT/Google branding), so they are safe to post.
+Typing, click and row sounds, captions, extras, challenge and follow cards work as in the SQL Reel. Tests:
+`tests/test_screens.py`.
 
 ## Tests
 

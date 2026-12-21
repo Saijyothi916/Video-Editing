@@ -153,6 +153,7 @@ DEFAULT_WORKBENCH = {
     "grow": 0.65,            # Workbench height while keywords are explained
     "title": "MySQL Workbench",
     "kicker": "SQL INTERVIEW QUESTION",
+    "screen": "sql",          # sql | chat | dashboard | ads (render/workbench.py, render/screens.py)
     "question": "",
     "hook": "",              # unspoken opening line from the script, shown above the question
     "tables": [],            # [{"name", "columns": [...], "rows": [[...], ...]}]
@@ -162,7 +163,13 @@ DEFAULT_WORKBENCH = {
     "handle": "",
     "labels": {},            # keyword → short label override, e.g. {"GROUP BY": "one row per dept"}
     "result": None,          # {"columns", "rows", "error"} — from running the query (SQLite)
-    "events": {},            # resolved timing, see assistant/sql_reel.py
+    "events": {},             # resolved timing, see assistant/sql_reel.py
+    # AI chat screen
+    "prompt": "", "answer": "",
+    # marketing dashboard: kpis [{label, value, delta}], chart {label, values, labels}, bars {label, items [[name, v]]}
+    "kpis": [], "chart": {}, "bars": {}, "insight": "",
+    # ads screen (generic): campaigns [{name, budget, results, cpr, on}], ad {headline, text, cta, page}
+    "campaigns": [], "ad": {},
 }
 
 

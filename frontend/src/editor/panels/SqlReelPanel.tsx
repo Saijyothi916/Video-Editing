@@ -21,6 +21,48 @@ export const DEFAULT_EXTRAS = {
 };
 type Extras = typeof DEFAULT_EXTRAS;
 
+type ScreenKind = "sql" | "chat" | "dashboard" | "ads";
+const SCREENS: [ScreenKind, string][] = [["sql", "SQL Workbench"], ["chat", "AI chat"], ["dashboard", "Marketing dashboard"], ["ads", "Ads manager"]];
+const SCREEN_HINT: Record<ScreenKind, string> = {
+  sql: "A MySQL-Workbench-style screen: your query is typed in sync with your speech, then the real result appears.",
+  chat: "A generic AI-assistant chat: your prompt is typed while you say it, then the answer streams in and the phrases you mention get highlighted.",
+  dashboard: "A generic marketing dashboard: KPI tiles count up, the line and bar charts draw in as you mention them, then an insight strip.",
+  ads: "A generic ads-manager screen (no real product's logo or name): campaign rows switch on as you mention them, then Publish.",
+};
+const SCREEN_EXAMPLE = {
+  question: { sql: EXAMPLE.question, chat: "How do I grow on Instagram?", dashboard: "Is my Instagram growing?", ads: "Run your first Instagram ad" } as Record<ScreenKind, string>,
+  prompt: "Give me three simple tips to grow my Instagram",
+  answer: "Here are three tips:\n1. Post consistently every single day.\n2. Use captions on every video.\n3. Reply to every comment in the first hour.",
+  kpis: "Followers | 12.4K | +18%\nReach | 86,300 | +42%\nVideos posted | 30 | +9\nWatch time | 71% | -2%",
+  chart: "Jan 2, Feb 2.6, Mar 3.4, Apr 5.1, May 7.9, Jun 12.4",
+  bars: "Captions, 71\nNo captions, 38",
+  campaigns: "Instagram tips reel | $20/day | 1,240 | $0.42 | on\nCaptions promo | $10/day | 530 | $0.61 | off",
+};
+
+// "Label | 12.4K | +18%" lines ↔ KPI objects (and the same for campaigns, chart and bars)
+const cells = (line: string, sep: string | RegExp = "|") => line.split(sep).map((x) => x.trim());
+const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+export const parseKpis = (s: string) => lines(s).map((l) => { const [label, value = "", delta = ""] = cells(l); return { label, value, delta }; });
+export const parseChart = (s: string) => {
+  const pts = s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+    const m = x.match(/^(.*?)\s*(-?[\d.]+)\s*$/);
+    return m ? { l: m[1].trim(), v: parseFloat(m[2]) } : null;
+  }).filter((x): x is { l: string; v: number } => !!x && !Number.isNaN(x.v));
+  return { labels: pts.map((x) => x.l), values: pts.map((x) => x.v) };
+};
+export const parseBars = (s: string) => lines(s).map((l) => {
+  const i = l.lastIndexOf(",");
+  return [l.slice(0, i).trim(), parseFloat(l.slice(i + 1))] as [string, number];
+}).filter(([n, v]) => n && !Number.isNaN(v));
+export const parseCampaigns = (s: string) => lines(s).map((l) => {
+  const [name, budget = "", results = "", cpr = "", on = "on"] = cells(l);
+  return { name, budget, results, cpr, on: !/^(off|no|0|false|paused)$/i.test(on) };
+});
+const kpisText = (k: any[] | undefined) => (k || []).map((x) => [x.label, x.value, x.delta].filter((v) => v != null && v !== "").join(" | ")).join("\n");
+const chartText = (c: any) => (c?.values || []).map((v: number, i: number) => `${c.labels?.[i] ?? ""} ${v}`.trim()).join(", ");
+const barsText = (b: any) => (b?.items || []).map(([n, v]: [string, number]) => `${n}, ${v}`).join("\n");
+const campaignsText = (c: any[] | undefined) => (c || []).map((x) => [x.name, x.budget, x.results, x.cpr, x.on === false ? "off" : "on"].join(" | ")).join("\n");
+
 const toCsv = (t: Workbench["tables"][number]) =>
   [t.columns.join(","), ...t.rows.map((r) => r.map((v) => String(v)).join(","))].join("\n");
 
@@ -34,7 +76,21 @@ export default function SqlReelPanel() {
   const { project: p, update } = ed;
   const wb = p.workbench;
   const [script, setScript] = useState(p.script?.text || "");
+  const w = wb as any;
+  const [screen, setScreen] = useState<ScreenKind>(w.screen || "sql");
   const [question, setQuestion] = useState(wb.question || "");
+  const [title, setTitle] = useState<string>(w.title && !["Screen", "MySQL Workbench"].includes(w.title) ? w.title : "");
+  const [prompt, setPrompt] = useState<string>(w.prompt || "");
+  const [answer, setAnswer] = useState<string>(w.answer || "");
+  const [kpis, setKpis] = useState<string>(kpisText(w.kpis));
+  const [chartLabel, setChartLabel] = useState<string>(w.chart?.label || "Instagram followers");
+  const [chart, setChart] = useState<string>(chartText(w.chart));
+  const [barsLabel, setBarsLabel] = useState<string>(w.bars?.label || "");
+  const [bars, setBars] = useState<string>(barsText(w.bars));
+  const [insight, setInsight] = useState<string>(w.insight || "");
+  const [campaigns, setCampaigns] = useState<string>(campaignsText(w.campaigns));
+  const [ad, setAd] = useState<{ page: string; headline: string; text: string; cta: string }>(
+    { page: "", headline: "", text: "", cta: "Learn more", ...(w.ad || {}) });
   const [tables, setTables] = useState<{ name: string; csv: string }[]>(
     wb.tables.length ? wb.tables.map((t) => ({ name: t.name, csv: toCsv(t) })) : [{ name: "employees", csv: "" }]);
   const [query, setQuery] = useState(wb.query || "");
@@ -59,21 +115,37 @@ export default function SqlReelPanel() {
     setTest(r.result);
   });
 
+  const screenArgs = (): Record<string, unknown> => {
+    const common = { screen, title: title.trim() || undefined };
+    if (screen === "chat") return { ...common, prompt, answer };
+    if (screen === "dashboard") {
+      const c = parseChart(chart);
+      return { ...common, kpis: parseKpis(kpis), insight,
+        chart: c.values.length ? { label: chartLabel, ...c } : {},
+        bars: parseBars(bars).length ? { label: barsLabel, items: parseBars(bars) } : {} };
+    }
+    if (screen === "ads") return { ...common, campaigns: parseCampaigns(campaigns), ad: ad.headline.trim() ? ad : {} };
+    return { ...common, tables, query };
+  };
+  const ready = screen === "sql" ? !!query.trim() : screen === "chat" ? !!(prompt.trim() && answer.trim())
+    : screen === "dashboard" ? !!(parseKpis(kpis).length || parseChart(chart).values.length) : !!parseCampaigns(campaigns).length;
+
   const build = () => run("build", async () => {
     const log = await ed.runOps([{ op: "sql_reel", args: {
-      question, tables, query, challenge, follow, handle, split, script: script.trim() ? script : undefined, extras,
-    } }], "SQL Reel");
+      question, challenge, follow, handle, split, script: script.trim() ? script : undefined, extras, ...screenArgs(),
+    } }], "Explainer Reel");
     ed.toast(log.slice(-2).join(" "), "ok");
   });
 
   return (
     <div className="sqlreel">
-      <h3>SQL Interview Reel</h3>
+      <h3>Explainer Reel</h3>
       <Hint>
-        Face on top (40%), a MySQL-Workbench-style screen below with your query typed in sync with your speech, the
-        real result, keyword explanations, a challenge and a follow card. Natural look (resize only), Reel voice chain,
-        −14 LUFS. Record one continuous take and add it to the timeline first.
+        Face on top (40%), an animated screen below that follows your speech, a challenge and a follow card. Natural
+        look (resize only), Reel voice chain, −14 LUFS. Record one continuous take and add it to the timeline first.
       </Hint>
+      <Select label="Screen below your face" value={screen} onChange={(v) => setScreen(v as ScreenKind)} options={SCREENS} />
+      <Hint>{SCREEN_HINT[screen]}</Hint>
       {!has && <div className="bake">Add your recording to the timeline first (Media tab).</div>}
 
       <Section title="1. Script (captions)">
@@ -92,8 +164,42 @@ export default function SqlReelPanel() {
         <ScriptLines />
       </Section>
 
-      <Section title="2. Question, tables and query">
-        <Text label="Interview question (shown from frame 0, the thumbnail)" value={question} onChange={setQuestion} multiline placeholder={EXAMPLE.question} />
+      <Section title={screen === "sql" ? "2. Question, tables and query" : "2. Hook and screen content"}>
+        <Text label={screen === "sql" ? "Interview question (shown from frame 0, the thumbnail)" : "Hook question (shown from frame 0, the thumbnail)"}
+          value={question} onChange={setQuestion} multiline placeholder={SCREEN_EXAMPLE.question[screen]} />
+        {screen !== "sql" && <Text label="Window title (optional)" value={title} onChange={setTitle}
+          placeholder={{ chat: "AI Assistant", dashboard: "Campaign Dashboard", ads: "Ad Campaigns" }[screen]} />}
+        {screen === "chat" && <>
+          <Text label="Prompt you type" value={prompt} onChange={setPrompt} multiline placeholder={SCREEN_EXAMPLE.prompt} />
+          <label className="field"><span className="lbl">Answer the assistant gives</span>
+            <textarea className="mono-area" rows={6} value={answer} placeholder={SCREEN_EXAMPLE.answer} onChange={(e) => setAnswer(e.target.value)} data-testid="chat-answer" />
+          </label>
+          <Hint>Write the answer yourself (or paste a real one). Phrases you say on camera are highlighted in it as you say them.</Hint>
+        </>}
+        {screen === "dashboard" && <>
+          <label className="field"><span className="lbl">KPI tiles (up to 4): label | value | change</span>
+            <textarea className="mono-area" rows={4} value={kpis} placeholder={SCREEN_EXAMPLE.kpis} onChange={(e) => setKpis(e.target.value)} data-testid="dash-kpis" />
+          </label>
+          <Text label="Line chart title" value={chartLabel} onChange={setChartLabel} />
+          <Text label="Line chart points: label value, …" value={chart} onChange={setChart} placeholder={SCREEN_EXAMPLE.chart} />
+          <Text label="Bar chart title (optional)" value={barsLabel} onChange={setBarsLabel} placeholder="Captions vs none" />
+          <label className="field"><span className="lbl">Bars: label, value (one per line)</span>
+            <textarea className="mono-area" rows={3} value={bars} placeholder={SCREEN_EXAMPLE.bars} onChange={(e) => setBars(e.target.value)} />
+          </label>
+          <Text label="Insight (shown at the end)" value={insight} onChange={setInsight} placeholder="Captions keep people watching" />
+          <Hint>Each tile and chart appears when you mention its label; use example numbers or your own real ones.</Hint>
+        </>}
+        {screen === "ads" && <>
+          <label className="field"><span className="lbl">Campaigns (up to 4): name | budget | results | cost per result | on/off</span>
+            <textarea className="mono-area" rows={4} value={campaigns} placeholder={SCREEN_EXAMPLE.campaigns} onChange={(e) => setCampaigns(e.target.value)} data-testid="ads-campaigns" />
+          </label>
+          <Text label="Ad preview: page name" value={ad.page} onChange={(v) => setAd({ ...ad, page: v })} placeholder="Your brand" />
+          <Text label="Ad headline (empty = no preview)" value={ad.headline} onChange={(v) => setAd({ ...ad, headline: v })} placeholder="Grow your Instagram in 30 days" />
+          <Text label="Ad text" value={ad.text} onChange={(v) => setAd({ ...ad, text: v })} placeholder="Three simple tips, every single day." />
+          <Text label="Button" value={ad.cta} onChange={(v) => setAd({ ...ad, cta: v })} />
+          <Hint>A generic ads-manager look, not a copy of any real product. Rows switch on when you mention them; “publish” in your speech presses Publish.</Hint>
+        </>}
+        {screen === "sql" && <>
         {tables.map((t, i) => (
           <div key={i} className="table-edit">
             <div className="row">
@@ -115,11 +221,13 @@ export default function SqlReelPanel() {
             <tbody>{test.rows.slice(0, 8).map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{String(v)}</td>)}</tr>)}</tbody></table>
         ))}
         <Hint>The result grid in the Reel is the real output of this query (SQLite), not typed in by hand.</Hint>
+        </>}
       </Section>
 
       <Section title="3. Ending">
         <Text label="Challenge question (optional)" value={challenge} onChange={setChallenge} multiline placeholder="Find the highest salary in each department" />
         <Text label="Follow card" value={follow} onChange={setFollow} />
+        {screen !== "sql" && follow === "Follow for more SQL interview questions" && <Hint>Tip: change the follow text for this topic (left as is, a topic default is used).</Hint>}
         <Text label="Handle" value={handle} onChange={setHandle} placeholder="@yourhandle" />
         <Slider label="Face panel" value={split} min={0.3} max={0.5} step={0.01} onChange={setSplit} fmt={(v) => `${Math.round(v * 100)}%`} />
       </Section>
@@ -145,8 +253,8 @@ export default function SqlReelPanel() {
         <button onClick={() => setExtras({ ...DEFAULT_EXTRAS })}>Reset extras</button>
       </Section>
 
-      <button className="primary wide" disabled={!has || !!busy || !query.trim()} onClick={build} data-testid="sql-build">
-        {busy === "build" ? "Building…" : wb.enabled ? "Rebuild SQL Reel" : "Build SQL Reel"}
+      <button className="primary wide" disabled={!has || !!busy || !ready} onClick={build} data-testid="sql-build">
+        {busy === "build" ? "Building…" : `${wb.enabled ? "Rebuild" : "Build"} ${screen === "sql" ? "SQL Reel" : "Explainer Reel"}`}
       </button>
 
       {wb.enabled && (
@@ -173,7 +281,10 @@ function EventEditor() {
   const ev = p.workbench.events;
   const tl = (s: number | null | undefined) => srcToTl(p, ev.asset, s);
   const setEv = (k: string, s: number | null) => update((pp: Project) => { (pp.workbench.events as any)[k] = s; }, `ev-${k}`);
-  const rows = EVENTS.filter(([k]) => k !== "challenge" || p.workbench.challenge);
+  const kind = (p.workbench as any).screen || "sql";
+  const rows = EVENTS.filter(([k]) => (k !== "challenge" || p.workbench.challenge) && ev[k] != null || k === "outro")
+    .map(([k, label]) => [k, k === "execute" ? ({ sql: label, chat: "Send the prompt", dashboard: label, ads: "Press Publish" } as any)[kind]
+      : kind === "chat" && k.startsWith("type_") ? label.replace("the query", "the prompt").replace("Query", "Prompt") : label] as [typeof k, string]);
   return (
     <div className="events">
       {rows.map(([k, label]) => {
@@ -193,7 +304,7 @@ function EventEditor() {
         const t = tl(h.start);
         return (
           <div className="ev-row" key={`h${i}`}>
-            <span className="lbl">{h.kind === "keyword" ? `Explain ${h.text}` : `Highlight ${h.column}`}</span>
+            <span className="lbl">{h.kind === "keyword" ? `Explain ${h.text}` : h.column ? `Highlight ${h.column}` : `Highlight ${h.label || (h as any).target || "phrase"}`}</span>
             <button className="tc mono" disabled={t == null} onClick={() => t != null && setTime(t)}>{t == null ? "—" : fmtTime(t, true)}</button>
             <button title="Set to the playhead" onClick={() => update((pp) => {
               const s = tlToSrc(pp, ed.time);

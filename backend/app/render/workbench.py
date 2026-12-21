@@ -549,6 +549,16 @@ class Workbench:
         img.alpha_composite(layer)
 
 
+def make(project: dict, events: dict | None = None) -> "Workbench":
+    """The renderer for the project's explainer screen (SQL Workbench, AI chat, dashboard)."""
+    kind = (project.get("workbench") or {}).get("screen") or "sql"
+    if kind != "sql":
+        from .screens import SCREENS
+        if kind in SCREENS:
+            return SCREENS[kind](project, events)
+    return Workbench(project, events)
+
+
 # ---------------------------------------------------------------------- timing
 
 def source_to_timeline(project: dict):
@@ -579,7 +589,9 @@ def resolve_events(project: dict) -> dict:
     aid = ev.get("asset")
     m = source_to_timeline(project)
     tl = lambda s: m(aid, s)  # noqa: E731
-    out = {k: tl(ev.get(k)) for k in ("card_end", "type_start", "type_end", "execute", "challenge", "outro")}
+    out = {k: tl(ev.get(k)) for k in ("card_end", "type_start", "type_end", "execute", "challenge", "outro",
+                                      "answer_end", "insight")}
+    out["elements"] = {k: tl(v) for k, v in (ev.get("elements") or {}).items()}
     out["tables"] = [tl(x) for x in ev.get("tables", [])]
     out["keys"] = [[c, tl(s)] for c, s in ev.get("keys", []) if tl(s) is not None]
     out["grow"] = [[tl(a), tl(b)] for a, b in ev.get("grow", []) if tl(a) is not None and tl(b) is not None]
@@ -602,7 +614,7 @@ def spec_key(project: dict, W: int, H: int, fps: int, t0: float, t1: float) -> s
 
 
 def still(project: dict, t: float, W: int, H: int, cache: Path) -> Path:
-    wb = Workbench(project)
+    wb = make(project)
     img = wb.frame(t, W, H)
     key = hashlib.sha1(img.tobytes()).hexdigest()[:14]
     out = cache / "workbench" / f"still_{key}.png"
@@ -622,7 +634,7 @@ def bake(project: dict, W: int, H: int, fps: int, cache: Path, t0: float = 0.0, 
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".part.mov")
-    wb = Workbench(project)
+    wb = make(project)
     n = max(1, int(round((t1 - t0) * fps)))
     proc = subprocess.Popen([FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}",
                              "-r", str(fps), "-i", "-", "-c:v", "qtrle", "-pix_fmt", "argb", str(tmp)],
@@ -678,6 +690,9 @@ def sfx_events(wb: "Workbench", t0: float, t1: float) -> list[tuple[float, str]]
                     out.append((t, "key"))
                 last = n
             t += 1 / 90
+    for k, at in (e.get("elements") or {}).items():  # dashboard tiles and charts popping in
+        if at is not None:
+            out.append((at, "row"))
     ex = e.get("execute")
     if ex is not None and wb.result:
         out.append((ex, "click"))
@@ -691,7 +706,7 @@ def sfx(project: dict, cache: Path, t0: float, t1: float, sr: int = 48000) -> Pa
     import wave
 
     import numpy as np
-    wb = Workbench(project)
+    wb = make(project)
     evs = sfx_events(wb, t0, t1)
     if not evs:
         return None

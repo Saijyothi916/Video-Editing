@@ -222,6 +222,142 @@ def plan_events(words: list[dict], wb: dict, script_lines: list[dict] | None, to
             "challenge": challenge, "outro": outro}
 
 
+STOP = {"the", "and", "for", "with", "that", "this", "your", "you", "are", "was", "will", "from", "have", "has",
+        "into", "about", "what", "when", "then", "they", "them", "our", "can", "how", "its", "it's", "just", "also",
+        "every", "here", "there", "these", "those", "very", "more", "most", "some", "each", "first", "second", "third"}
+
+
+def _ending(words, wb, lines, total):
+    """outro (the [outro] line or the last "comment") and challenge times, shared by all screens."""
+    outro = None
+    for ln in lines or []:
+        if ln.get("tag") == "outro" and ln.get("spoken"):
+            outro = ln["start"]
+    if outro is None:
+        c = _finds(words, OUTRO_WORDS, after=total * 0.5)
+        outro = c[-1] - 0.15 if c else None
+    challenge = None
+    if wb.get("challenge"):
+        for ln in lines or []:
+            if ln.get("tag") == "challenge" and ln.get("spoken"):
+                challenge = ln["start"]
+        if challenge is None and outro is not None:
+            challenge = max(0.0, outro - 4.0)
+    return outro, challenge
+
+
+def _mentions(words, text: str, after: float, before: float) -> list[float]:
+    """Times a label is said: its longest meaningful word (fuzzy)."""
+    toks = [t for t in re.findall(r"[A-Za-z][A-Za-z0-9]+", text or "") if t.lower() not in STOP and len(t) >= 3]
+    if not toks:
+        return []
+    key = max(toks, key=len)
+    return _finds(words, _forms(key), after=after, before=before)
+
+
+def plan_chat(words, wb, lines, total) -> dict:
+    """AI chat: the prompt types as you say it, Send, the answer streams, phrases light up."""
+    prompt, answer = wb.get("prompt") or "", wb.get("answer") or ""
+    outro, challenge = _ending(words, wb, lines, total)
+    limit = min(x for x in (outro, challenge, total) if x is not None)
+    toks = [(m.start(), m.group(0)) for m in re.finditer(r"[A-Za-z][A-Za-z0-9']+", prompt)
+            if m.group(0).lower() not in STOP and len(m.group(0)) >= 4]
+    # typing starts at the earliest of the prompt's first words to be said
+    first = min((f[0] for _, tok in toks[:4] if (f := _finds(words, _forms(tok), after=0.5, before=limit))), default=None)
+    card_end = max(2.5, (first if first is not None else min(4.0, total * 0.2)) - 0.3)
+    type_start, keys, cursor = card_end + 0.1, [], card_end
+    for ci, tok in toks:
+        hit = _finds(words, _forms(tok), after=cursor + 0.05, before=min(limit, cursor + 4.0))
+        if hit:
+            keys.append([ci, hit[0]])
+            cursor = hit[0]
+    type_end = max(cursor + 0.6, type_start + len(prompt) / 24.0)
+    keys = [k for k in keys if type_start < k[1] < type_end]
+    sends = _finds(words, {"send", "enter", "submit", "ask", "asked", "answer", "reply", "response"},
+                   after=type_end - 0.3, before=limit)
+    execute = min(sends[0] if sends else type_end + 0.7, limit - 1.5)
+    a0 = execute + 0.9
+    answer_end = min(limit - 0.6, a0 + max(1.5, len(answer) / 38.0))
+    hls, used = [], set()
+    for m in re.finditer(r"[A-Za-z][A-Za-z0-9'-]+", answer):
+        w = m.group(0)
+        if w.lower() in STOP or len(w) < 5 or w.lower() in used:
+            continue
+        shown = a0 + (answer_end - a0) * m.end() / max(1, len(answer))  # a phrase lights up once it is on screen
+        f = _finds(words, _forms(w), after=shown, before=limit)
+        if f:
+            used.add(w.lower())
+            hls.append({"kind": "phrase", "text": w, "chars": [m.start(), m.end()], "start": f[0], "end": f[0] + 2.0})
+        if len(hls) >= 4:
+            break
+    hls.sort(key=lambda h: h["start"])
+    for x, y in zip(hls, hls[1:]):
+        x["end"] = min(x["end"], y["start"] - 0.05)
+    grow = [[hls[0]["start"] - 0.3, hls[-1]["end"] + 0.2]] if hls else []
+    return {"card_end": card_end, "type_start": type_start, "type_end": type_end, "keys": keys, "execute": execute,
+            "answer_end": answer_end, "highlights": hls, "grow": grow, "challenge": challenge, "outro": outro, "tables": []}
+
+
+def _element_plan(words, wb, lines, total, elements: list[tuple[str, str]]) -> dict:
+    """Dashboard / ads: each element appears when its label is said, later mentions box it."""
+    outro, challenge = _ending(words, wb, lines, total)
+    limit = min(x for x in (outro, challenge, total) if x is not None)
+    firsts = [min(_mentions(words, lab, 0.5, limit), default=None) for _, lab in elements]
+    known = [f for f in firsts if f is not None]
+    card_end = max(2.5, (min(known) if known else min(4.0, total * 0.2)) - 0.2)
+    at, last = {}, card_end
+    for (eid, _), f in zip(elements, firsts):
+        t = max(card_end, f - 0.1) if f is not None else last + 0.7
+        at[eid] = t
+        last = max(last, t)
+    hls = []
+    for eid, lab in elements:
+        later = [x for x in _mentions(words, lab, at[eid] + 2.0, limit) if x > last + 0.5]
+        if later:
+            hls.append({"kind": "element", "target": eid, "start": later[0], "end": later[0] + 2.2, "label": None})
+    hls.sort(key=lambda h: h["start"])
+    for x, y in zip(hls, hls[1:]):
+        x["end"] = min(x["end"], y["start"] - 0.05)
+    grow = [[hls[0]["start"] - 0.3, hls[-1]["end"] + 0.2]] if hls else []
+    return {"card_end": card_end, "elements": at, "highlights": hls, "grow": grow, "challenge": challenge, "outro": outro,
+            "limit": limit, "last": last, "tables": []}
+
+
+def plan_dashboard(words, wb, lines, total) -> dict:
+    els = [(f"kpi{i}", k.get("label", "")) for i, k in enumerate((wb.get("kpis") or [])[:4])]
+    if (wb.get("chart") or {}).get("values"):
+        els.append(("chart", wb["chart"].get("label", "")))
+    if (wb.get("bars") or {}).get("items"):
+        els.append(("bars", wb["bars"].get("label", "")))
+    ev = _element_plan(words, wb, lines, total, els)
+    if wb.get("insight"):
+        ev["insight"] = min(ev["limit"] - 0.8, max(ev["last"] + 1.5, max([h["end"] for h in ev["highlights"]] or [0])))
+    return ev
+
+
+def plan_ads(words, wb, lines, total) -> dict:
+    els = [(f"row{i}", c.get("name", "")) for i, c in enumerate((wb.get("campaigns") or [])[:4])]
+    if (wb.get("ad") or {}).get("headline"):
+        els.append(("ad", "ad creative " + wb["ad"]["headline"]))
+    ev = _element_plan(words, wb, lines, total, els)
+    # column call-outs: "budget", "results", "cost per result"
+    for key, opts in (("budget", {"budget", "budgets"}), ("results", {"results", "result", "conversions"}),
+                      ("cpr", {"cost", "cpa", "cpc"})):
+        f = _finds(words, opts, after=ev["last"] + 0.3, before=ev["limit"])
+        if f:
+            ev["highlights"].append({"kind": "element", "target": key, "start": f[0], "end": f[0] + 2.0, "label": None})
+    ev["highlights"].sort(key=lambda h: h["start"])
+    for x, y in zip(ev["highlights"], ev["highlights"][1:]):
+        x["end"] = min(x["end"], y["start"] - 0.05)
+    hl = ev["highlights"]
+    ev["grow"] = [[hl[0]["start"] - 0.3, hl[-1]["end"] + 0.2]] if hl else []
+    pub = _finds(words, {"publish", "published", "launch", "launched", "live", "submit"}, after=ev["last"], before=ev["limit"])
+    ev["execute"] = pub[0] if pub else max(ev["last"] + 2.0, max([h["end"] for h in hl] or [0]) + 0.4)
+    if ev["execute"] >= ev["limit"] - 0.5:
+        ev["execute"] = max(ev["last"] + 0.8, ev["limit"] - 1.5)
+    return ev
+
+
 def to_source(placed, ev: dict) -> dict:
     """Timeline-time events → source-time events of the recording."""
     def s(t):
@@ -233,11 +369,12 @@ def to_source(placed, ev: dict) -> dict:
     if placed:
         aid = placed[0].clip["assetId"]
     out = {"asset": aid}
-    for k in ("card_end", "type_start", "type_end", "execute", "challenge", "outro"):
+    for k in ("card_end", "type_start", "type_end", "execute", "challenge", "outro", "answer_end", "insight"):
         out[k] = s(ev.get(k))
-    out["tables"] = [s(x) for x in ev["tables"]]
-    out["keys"] = [[c, s(t)] for c, t in ev["keys"]]
-    out["grow"] = [[s(a), s(b)] for a, b in ev["grow"]]
+    out["tables"] = [s(x) for x in ev.get("tables", [])]
+    out["keys"] = [[c, s(t)] for c, t in ev.get("keys", [])]
+    out["grow"] = [[s(a), s(b)] for a, b in ev.get("grow", [])]
+    out["elements"] = {k: s(v) for k, v in (ev.get("elements") or {}).items()}
     out["highlights"] = [{**h, "start": s(h["start"]), "end": s(h["end"])} for h in ev["highlights"]]
     return out
 
@@ -269,7 +406,10 @@ def panel_framing(p: dict, split: float) -> int:
 def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, query: str = "",
              challenge: str = "", follow: str | None = None, handle: str = "", script: str | None = None,
              split: float = 0.40, grow: float = 0.65, model: str | None = None, labels: dict | None = None,
-             extras: dict | None = None) -> dict:
+             extras: dict | None = None, screen: str | None = None, prompt: str | None = None,
+             answer: str | None = None, title: str | None = None, kpis: list | None = None, chart: dict | None = None,
+             bars: dict | None = None, insight: str | None = None, campaigns: list | None = None,
+             ad: dict | None = None) -> dict:
     if not p["tracks"]["main"]["clips"]:
         raise ValueError("Add your recording to the timeline first.")
     old = p.get("workbench") or {}
@@ -285,11 +425,32 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
     if labels:
         wb["labels"] = labels
     wb.update(enabled=True, split=float(split), grow=float(grow))
-    if not wb["query"].strip():
-        raise ValueError("Type the SQL query for the Workbench.")
-    wb["result"] = run_query(wb["tables"], wb["query"])
-    ctx.log.append(f"Ran the query on the example tables: {len(wb['result']['rows'])} row(s)"
-                   if not wb["result"]["error"] else f"The query failed on the example tables: {wb['result']['error']}")
+    if screen:
+        wb["screen"] = screen
+    kind = wb.get("screen") or "sql"
+    for k, v in (("prompt", prompt), ("answer", answer), ("kpis", kpis), ("chart", chart), ("bars", bars),
+                 ("insight", insight), ("campaigns", campaigns), ("ad", ad)):
+        if v is not None:
+            wb[k] = v
+    if title is not None:
+        wb["title"] = title
+    if kind == "sql":
+        if not wb["query"].strip():
+            raise ValueError("Type the SQL query for the Workbench.")
+        wb["result"] = run_query(wb["tables"], wb["query"])
+        ctx.log.append(f"Ran the query on the example tables: {len(wb['result']['rows'])} row(s)"
+                       if not wb["result"]["error"] else f"The query failed on the example tables: {wb['result']['error']}")
+    elif kind == "chat":
+        if not (wb.get("prompt") or "").strip() or not (wb.get("answer") or "").strip():
+            raise ValueError("Write the prompt you type and the answer the assistant gives.")
+    elif kind == "dashboard":
+        if not wb.get("kpis") and not (wb.get("chart") or {}).get("values"):
+            raise ValueError("Add at least one KPI or a chart for the dashboard.")
+    elif kind == "ads":
+        if not wb.get("campaigns"):
+            raise ValueError("Add at least one campaign row.")
+    else:
+        raise ValueError(f"Unknown screen {kind!r}")
 
     # 1. natural look: resize only
     p["settings"].update(aspect="9:16", width=1080, height=1920, fps=30)
@@ -338,7 +499,8 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
     words = reel_ops.timing_words(p) + [dict(w, src="script") for w in map_words(p)]
     words.sort(key=lambda w: w["start"])
     total = total_duration(p)
-    ev = plan_events(words, wb, (p.get("script") or {}).get("lines"), total)
+    planner = {"sql": plan_events, "chat": plan_chat, "dashboard": plan_dashboard, "ads": plan_ads}[kind]
+    ev = planner(words, wb, (p.get("script") or {}).get("lines"), total)
 
     # 5. outro: split at the outro moment, face full screen with a slow push-in
     placed = layout(p)
@@ -370,8 +532,16 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
     p["audio"]["normalize"].update(enabled=True, target=-14.0, truePeak=-1.0)
     apply_extras(ctx, p, x)
     n_hl = sum(1 for h in ev["highlights"] if h["kind"] == "keyword")
-    ctx.log.append(f"Workbench timed to your speech: {len(wb['tables'])} table(s), query typed "
-                   f"{ev['type_start']:.1f}–{ev['type_end']:.1f}s, {n_hl} keyword explanation(s), Execute at {ev['execute']:.1f}s")
+    if kind == "sql":
+        ctx.log.append(f"Workbench timed to your speech: {len(wb['tables'])} table(s), query typed "
+                       f"{ev['type_start']:.1f}–{ev['type_end']:.1f}s, {n_hl} keyword explanation(s), Execute at {ev['execute']:.1f}s")
+    elif kind == "chat":
+        ctx.log.append(f"AI chat timed to your speech: prompt typed {ev['type_start']:.1f}–{ev['type_end']:.1f}s, sent at "
+                       f"{ev['execute']:.1f}s, answer streams until {ev['answer_end']:.1f}s, {len(ev['highlights'])} phrase highlight(s)")
+    else:
+        ctx.log.append(f"{'Dashboard' if kind == 'dashboard' else 'Ads screen'} timed to your speech: "
+                       f"{len(ev['elements'])} element(s) appear as you name them, {len(ev['highlights'])} call-out(s)"
+                       + (f", Publish at {ev['execute']:.1f}s" if kind == "ads" else ""))
     return p
 
 
@@ -399,7 +569,7 @@ def apply_extras(ctx: Ctx, p: dict, x: dict) -> None:
         from ..render.workbench import resolve_events as _rev
         faces = FaceLookup(p, layout(p), 1080, 1920)
         for h in _rev(p).get("highlights", []):
-            if h.get("kind") != "keyword":
+            if h.get("kind") not in ("keyword", "phrase"):
                 continue
             pos = faces.above_head(h["start"], h["start"] + 1.6, 0.035)
             x0, y0 = pos if pos else (540.0, 200.0)

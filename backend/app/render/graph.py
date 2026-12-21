@@ -385,7 +385,7 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
         wbs = src_proj.get("workbench") or {}
         if base_only:
             pass
-        elif wbs.get("enabled") and (wbs.get("query") or wbs.get("question")) and H > W:
+        elif wbs.get("enabled") and (wbs.get("query") or wbs.get("question") or wbs.get("prompt") or wbs.get("kpis")) and H > W:
             # Split-screen SQL Reel: the drawn Workbench goes over the video, under the captions
             from . import workbench
             t_off = float(sl["t0"]) if sl else 0.0
@@ -482,7 +482,7 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
             mix_inputs += plain
         src_proj = project.get("_source") or project
         wbs = src_proj.get("workbench") or {}
-        if wbs.get("enabled") and wbs.get("sfx") and wbs.get("query"):
+        if wbs.get("enabled") and wbs.get("sfx") and (wbs.get("query") or wbs.get("prompt") or wbs.get("kpis")):
             # Workbench sound effects (typing, Execute click, result rows), under the voice
             from . import workbench
             t_off = float(sl["t0"]) if sl else 0.0

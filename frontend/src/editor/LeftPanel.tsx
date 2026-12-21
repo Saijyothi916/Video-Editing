@@ -11,7 +11,7 @@ import SqlReelPanel from "./panels/SqlReelPanel";
 
 const TABS = [
   ["ai", "✦", "AI"],
-  ["sql", "⌗", "SQL Reel"],
+  ["sql", "⌗", "Explainer"],
   ["media", "▣", "Media"],
   ["captions", "CC", "Captions"],
   ["text", "T", "Text"],

@@ -103,7 +103,12 @@ def sql_project(media):
         "query": SQL_QUERY, "challenge": "Who has the highest salary in each department?",
         "handle": "@sqlreel", "script": SCRIPT}}])
     storage.save_project(r["project"])
-    return storage.full_project(pid), r["log"]
+    q = storage.full_project(pid)
+    # shown by pytest when a timing test fails (speech recognition differs a little between CPUs)
+    print("log:", r["log"])
+    print("words:", [(w["text"], round(w["start"], 2)) for w in map_words(q)])
+    print("events:", resolve_events(q), "total:", total_duration(q))
+    return q, r["log"]
 
 
 def test_script_captions_on_telugu_speech(sql_project):
