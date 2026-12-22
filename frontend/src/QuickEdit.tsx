@@ -10,7 +10,11 @@ type Guess = { edit_style: string; language: string; format: string; is_script: 
 const FORMATS: Record<string, string> = { "9:16": "Reel 1080×1920", "16:9": "YouTube 1920×1080", "1:1": "Square", "4:5": "Portrait 1080×1350" };
 const LANGS: Record<string, string> = { auto: "Language: detect", en: "English", te: "Telugu (తెలుగు)" };
 
-export default function QuickEdit({ catalog }: { catalog: Catalog }) {
+export default function QuickEdit({ catalog, health }: { catalog: Catalog; health?: any }) {
+  const ai = health?.aiVisuals as { provider: string; note: string } | undefined;
+  const [online, setOnline] = useState(true);
+  const vid = health?.aiVideo as { provider: string; note: string; maxClips: number; seconds: number } | undefined;
+  const [videoOn, setVideoOn] = useState(false);
   const styles = ((catalog as any).editStyles || {}) as Record<string, { label: string }>;
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -74,6 +78,7 @@ export default function QuickEdit({ catalog }: { catalog: Catalog }) {
       const job = await api.ops(project, [{ op: "auto_reel", args: {
         videos: ids, audio: voice, prompt: text.trim() || undefined,
         edit_style: over.style || "auto", language: over.language || "auto", format: over.format || "auto",
+        ai_visuals: online ? "auto" : "off", ai_video: videoOn ? "auto" : "off",
       } }], "START");
       const done = await waitJob(job.id, (j) => setProgress({ f: 0.15 + 0.83 * j.progress, msg: j.message || "Editing" }), 700);
       const res = done.result as { project: Project; log: string[] };
@@ -115,6 +120,16 @@ export default function QuickEdit({ catalog }: { catalog: Catalog }) {
         <span className="chip">{LANGS[language] || language}</span>
         <span className="chip">{FORMATS[format] || format}</span>
         <span className="chip">{guess?.is_script ? "Your text = the words on screen" : text.trim() ? "Your text = instructions" : "Captions from your speech"}</span>
+        {ai && ai.provider !== "off" && (
+          <button className={`chip ${online ? "on" : ""}`} onClick={() => setOnline((x) => !x)} disabled={busy} title={ai.note}
+            data-testid="sb-online">🌐 Online AI pictures: {online ? ({ gemini: "Gemini", openai: "OpenAI", pollinations: "free" } as Record<string, string>)[ai.provider] : "off"}</button>
+        )}
+        {vid && vid.provider !== "off" ? (
+          <button className={`chip ${videoOn ? "on" : ""}`} onClick={() => setVideoOn((x) => !x)} disabled={busy} title={vid.note}
+            data-testid="sb-video">🎬 AI video clips: {videoOn ? `${vid.provider === "veo" ? "Veo" : "Sora"}, up to ${vid.maxClips} × ${vid.seconds}s (paid)` : "off"}</button>
+        ) : (
+          <span className="chip" title={vid?.note || ""}>🎬 AI video clips: add a Gemini or OpenAI key</span>
+        )}
         <button className="linkish" onClick={() => setShowOpts((x) => !x)} disabled={busy}>{showOpts ? "hide" : "change"}</button>
       </div>
       {showOpts && (
@@ -145,8 +160,9 @@ export default function QuickEdit({ catalog }: { catalog: Catalog }) {
         </div>
       )}
       {error && <div className="error">{error}</div>}
-      <p className="muted small">START cuts pauses, writes subtitles, picks animations that match your words, adds music, sound
-        effects, transitions and balanced sound, then opens the editor to check and export. Nothing is published.</p>
+      <p className="muted small">START cuts pauses, writes subtitles, picks animations that match your words, creates pictures online for
+        the key sentences (when connected), adds music, sound effects, transitions and balanced sound, then opens the editor
+        to check and export. Nothing is published.</p>
     </section>
   );
 }

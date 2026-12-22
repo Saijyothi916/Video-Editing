@@ -235,7 +235,15 @@ function AudioClipProps({ c }: { c: AudioClip }) {
 
 // ------------------------------------------------------------------ graphics
 
-const ANIM_IN: [string, string][] = [["pop", "Pop"], ["bounce", "Bounce"], ["slide", "Slide"], ["fade", "Fade"], ["zoom", "Zoom"], ["typewriter", "Typewriter"], ["none", "None"]];
+const ANIM_IN: [string, string][] = [["fade", "Fade in"], ["pop", "Pop in"], ["slide", "Slide in"], ["rise", "Rise up"], ["drop", "Drop in"],
+  ["bounce", "Bounce in"], ["zoom", "Zoom in from large"], ["spin", "Spin in"], ["flip", "Flip in"], ["wipe", "Wipe in"], ["blur", "Blur in"],
+  ["typewriter", "Typewriter"], ["cascade", "Letter cascade"], ["drawon", "Draw on (underline)"], ["none", "None"]];
+const ANIM_OUT: [string, string][] = [["fade", "Fade out"], ["slide", "Slide out"], ["shrink", "Shrink out"], ["zoompast", "Zoom out past camera"],
+  ["fall", "Fall away"], ["dissolve", "Dissolve"], ["glitch", "Glitch out"], ["none", "None"]];
+const LOOPS: [string, string][] = [["none", "Still"], ["pulse", "Pulse"], ["float", "Float"], ["wiggle", "Wiggle"], ["shake", "Shake"],
+  ["rotate", "Rotate"], ["blink", "Blink"], ["glow", "Glow pulse"], ["shine", "Shine sweep"], ["ticker", "Scrolling ticker"]];
+const EASINGS: [string, string][] = [["ease-out", "Ease out"], ["ease-in", "Ease in"], ["ease-in-out", "Ease in and out"], ["linear", "Linear"],
+  ["overshoot", "Overshoot"], ["spring", "Spring"]];
 
 function TextProps({ it }: { it: TextItem }) {
   const { catalog } = useEditor();
@@ -253,10 +261,11 @@ function TextProps({ it }: { it: TextItem }) {
         <Num label="Start" value={it.start} min={0} step={0.05} suffix="s" onChange={(v) => set((x) => { x.start = v; })} />
         <Num label="Duration" value={it.duration} min={0.2} step={0.1} suffix="s" onChange={(v) => set((x) => { x.duration = v; })} />
         <Select label="In" value={it.animIn} onChange={(v) => set((x) => { x.animIn = v; })} options={ANIM_IN} />
-        <Select label="Out" value={it.animOut} onChange={(v) => set((x) => { x.animOut = v; })} options={[["fade", "Fade"], ["pop", "Pop"], ["slide", "Slide"], ["none", "None"]]} />
+        <Select label="Out" value={it.animOut} onChange={(v) => set((x) => { x.animOut = v; })} options={ANIM_OUT} />
+        <Select label="Timing" value={(it as any).easing || "ease-out"} onChange={(v) => set((x) => { (x as any).easing = v; })} options={EASINGS} />
         <Slider label="Animation speed" value={it.animDuration} min={0.1} max={1.5} step={0.05} onChange={(v) => set((x) => { x.animDuration = v; }, "ad")} fmt={(v) => `${v.toFixed(2)}s`} />
         <Segmented label="Direction" value={it.direction} onChange={(v) => set((x) => { x.direction = v; })} options={[["left", "←"], ["right", "→"], ["up", "↑"], ["down", "↓"]]} />
-        <Select label="While on screen" value={it.emphasis} onChange={(v) => set((x) => { x.emphasis = v; })} options={[["none", "Still"], ["pulse", "Pulse"], ["float", "Float"], ["wiggle", "Wiggle"]]} />
+        <Select label="While on screen" value={it.emphasis} onChange={(v) => set((x) => { x.emphasis = v; })} options={LOOPS} />
       </Section>
       <Section title="Position">
         <Toggle label="Float above speaker's head" value={it.anchor === "face"} onChange={(v) => set((x) => { x.anchor = v ? "face" : "none"; })}
@@ -302,7 +311,9 @@ function StickerProps({ s }: { s: Sticker }) {
         <Num label="Start" value={s.start} min={0} step={0.05} suffix="s" onChange={(v) => set((x) => { x.start = v; })} />
         <Num label="Duration" value={s.duration} min={0.2} step={0.1} suffix="s" onChange={(v) => set((x) => { x.duration = v; })} />
         <Select label="Animation" value={s.anim} onChange={(v) => set((x) => { x.anim = v; })}
-          options={[["pop", "Pop"], ["bounce", "Bounce"], ["slide", "Slide in"], ["fade", "Fade"], ["pulse", "Pulse"], ["spin", "Spin"], ["point", "Point"]]} />
+          options={[["pop", "Pop"], ["bounce", "Bounce"], ["slide", "Slide in"], ["fade", "Fade"], ["drop", "Drop in"], ["zoom", "Zoom in from large"],
+            ["flip", "Flip in"], ["spin", "Spin"], ["pulse", "Pulse"], ["float", "Float"], ["wiggle", "Wiggle"], ["shake", "Shake"],
+            ["rotate", "Rotate"], ["blink", "Blink"], ["point", "Point"]]} />
         <Segmented label="Direction" value={s.direction} onChange={(v) => set((x) => { x.direction = v; })} options={[["left", "←"], ["right", "→"], ["up", "↑"], ["down", "↓"]]} />
         <Slider label="Animation speed" value={s.animDuration} min={0.1} max={1.5} step={0.05} onChange={(v) => set((x) => { x.animDuration = v; }, "ad")} fmt={(v) => `${v.toFixed(2)}s`} />
       </Section>

@@ -25,7 +25,7 @@ from app.schema import make_item
 def test_catalog_lists_all_51_effects_and_looks():
     c = catalog()
     plain = [e for e in c if e["kind"] != "look"]
-    assert len(plain) == 59 and len(engine.EFFECTS) == 59  # 51 from the repo + 8 explainer cards
+    assert len(plain) == 70 and len(engine.EFFECTS) == 70  # 51 from the repo + 8 explainer cards + AI picture + 10 motion graphics
     assert {e["fx"] for e in plain} == set(engine.EFFECTS)
     assert {e["fx"] for e in c if e["kind"] == "look"} == {"glitter-spotlight", "cover-star:editorial", "liquid-glass-graph:bento"}
     for e in c:
@@ -56,6 +56,10 @@ def _frame(path, t, w=270):
 def test_every_effect_changes_the_picture(base_clip, tmp_path, fx):
     multi = {"lineup": "SELECT|FROM|WHERE|GROUP BY|JOIN", "over-the-shoulder-zoom": "Views"}  # one label is fine too
     d = {"fx": fx, "start": 0.3, "end": 2.3, "text": multi.get(fx.split(":")[0], "SQL")}
+    if fx == "ai-image":   # needs a picture: a test card
+        pic = tmp_path / "pic.png"
+        Image.new("RGB", (300, 400), (220, 40, 120)).save(pic)
+        d["image"] = str(pic)
     if ":" in fx:
         d["fx"], d["look"] = fx.split(":", 1)
     out = tmp_path / "still.png"

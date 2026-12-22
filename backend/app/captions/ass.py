@@ -8,6 +8,7 @@ Coordinates are in the base canvas (e.g. 1080x1920); libass scales to the output
 from __future__ import annotations
 
 import math
+import re
 
 from ..render.faces import FaceLookup
 from ..render.timeline import Placed, layout, map_words
@@ -433,23 +434,59 @@ def caption_events(doc: AssDoc, project: dict, placed_clips: list[Placed]) -> No
 
 # ---------------------------------------------------------------- text graphics
 
-def _anim_in(kind: str, x: float, y: float, d_ms: int, direction: str, dist: float) -> tuple[str, str]:
+# Easing for \t transitions (libass accel: <1 starts fast, >1 starts slow). Overshoot and spring add extra steps.
+EASE = {"linear": 1.0, "ease-out": 0.45, "ease-in": 2.2, "ease-in-out": 1.0, "overshoot": 0.6, "spring": 0.6}
+
+ANIM_IN_KINDS = ["fade", "pop", "slide", "rise", "drop", "bounce", "zoom", "spin", "flip", "wipe", "blur", "typewriter",
+                 "cascade", "drawon", "none"]
+ANIM_OUT_KINDS = ["fade", "slide", "shrink", "zoompast", "fall", "dissolve", "glitch", "pop", "none"]
+LOOP_KINDS = ["none", "pulse", "float", "wiggle", "shake", "rotate", "blink", "glow", "shine", "ticker"]
+
+
+def _anim_in(kind: str, x: float, y: float, d_ms: int, direction: str, dist: float, ease: str = "ease-out",
+             box: tuple[float, float] = (400.0, 100.0)) -> tuple[str, str]:
     """Return (position tag, extra tags) for an entrance animation."""
+    acc = EASE.get(ease, 0.45)
     dx, dy = {"left": (-dist, 0), "right": (dist, 0), "up": (0, dist), "down": (0, -dist)}.get(direction, (0, dist))
     pos = f"\\pos({x:.1f},{y:.1f})"
+    settle = ""
+    if ease in ("overshoot", "spring"):
+        k = 1.12 if ease == "overshoot" else 1.07
+        m = int(d_ms * 0.7)
+        settle = f"\\t({m},{d_ms},\\fscx100\\fscy100)"
+        if ease == "spring":
+            settle = (f"\\t({m},{int(d_ms * 0.85)},\\fscx96\\fscy96)\\t({int(d_ms * 0.85)},{d_ms + 120},\\fscx100\\fscy100)")
     if kind == "slide":
-        return f"\\move({x + dx:.1f},{y + dy:.1f},{x:.1f},{y:.1f},0,{d_ms})", f"\\fad({min(d_ms, 200)},0)"
+        return f"\\move({x + dx * 2.5:.1f},{y + dy * 2.5:.1f},{x:.1f},{y:.1f},0,{d_ms})", f"\\fad({min(d_ms, 200)},0)"
+    if kind == "rise":
+        return f"\\move({x:.1f},{y + dist * 0.45:.1f},{x:.1f},{y:.1f},0,{d_ms})", f"\\fad({d_ms},0)"
+    if kind == "drop":
+        return (f"\\move({x:.1f},{y - dist * 2.2:.1f},{x:.1f},{y:.1f},0,{int(d_ms * 0.7)})",
+                f"\\fad({min(d_ms, 150)},0)\\t({int(d_ms * .7)},{int(d_ms * .82)},\\fscy86\\fscx106)"
+                f"\\t({int(d_ms * .82)},{d_ms},\\fscy100\\fscx100)")
     if kind == "pop":
-        return pos, (f"\\fscx40\\fscy40\\alpha&HFF&\\t(0,{int(d_ms * 0.55)},\\fscx112\\fscy112\\alpha&H00&)"
+        big = 118 if ease == "overshoot" else 112
+        return pos, (f"\\fscx40\\fscy40\\alpha&HFF&\\t(0,{int(d_ms * 0.55)},{acc},\\fscx{big}\\fscy{big}\\alpha&H00&)"
                      f"\\t({int(d_ms * 0.55)},{d_ms},\\fscx100\\fscy100)")
     if kind == "bounce":
         return (f"\\move({x:.1f},{y + dist * 1.2:.1f},{x:.1f},{y:.1f},0,{int(d_ms * 0.6)})",
                 f"\\alpha&HFF&\\t(0,{int(d_ms * 0.3)},\\alpha&H00&)\\fscy80\\t(0,{int(d_ms * 0.6)},\\fscy112)"
-                f"\\t({int(d_ms * 0.6)},{d_ms},\\fscy100)")
-    if kind == "zoom":
-        return pos, f"\\fscx170\\fscy170\\alpha&HFF&\\t(0,{d_ms},0.6,\\fscx100\\fscy100\\alpha&H00&)"
-    if kind == "fade":
-        return pos, f"\\fad({d_ms},0)"
+                f"\\t({int(d_ms * 0.6)},{int(d_ms * 0.8)},\\fscy94)\\t({int(d_ms * 0.8)},{d_ms},\\fscy100)")
+    if kind == "zoom":   # starts huge and slams down to size
+        return pos, f"\\fscx300\\fscy300\\alpha&HFF&\\t(0,{int(d_ms * 0.6)},0.35,\\fscx100\\fscy100\\alpha&H00&){settle}"
+    if kind == "spin":
+        return pos, (f"\\frz-300\\fscx20\\fscy20\\alpha&HFF&\\t(0,{d_ms},{acc},\\frz0\\fscx100\\fscy100\\alpha&H00&)"
+                     + settle)
+    if kind == "flip":   # turns over like a card
+        return pos, f"\\fry90\\alpha&HFF&\\t(0,{d_ms},{acc},\\fry0\\alpha&H00&)"
+    if kind == "wipe":   # uncovered from one side
+        w, h = box
+        x0, y0, y1 = x - w / 2 - 20, y - h / 2 - 20, y + h / 2 + 20
+        return pos, f"\\clip({x0:.0f},{y0:.0f},{x0:.0f},{y1:.0f})\\t(0,{d_ms},{acc},\\clip({x0:.0f},{y0:.0f},{x0 + w + 40:.0f},{y1:.0f}))"
+    if kind == "blur":
+        return pos, f"\\blur18\\alpha&HFF&\\t(0,{d_ms},{acc},\\blur0\\alpha&H00&)"
+    if kind in ("fade", "drawon", "cascade"):
+        return pos, f"\\fad({d_ms},0)" if kind == "fade" else ""
     return pos, ""
 
 
@@ -457,14 +494,37 @@ def _anim_out(kind: str, dur_ms: int, d_ms: int, direction: str, dist: float) ->
     s = max(0, dur_ms - d_ms)
     if kind == "fade":
         return f"\\t({s},{dur_ms},\\alpha&HFF&)"
-    if kind == "pop":
-        return f"\\t({s},{dur_ms},\\fscx30\\fscy30\\alpha&HFF&)"
-    if kind == "slide":
-        return f"\\t({s},{dur_ms},\\alpha&HFF&)"
+    if kind in ("pop", "shrink"):
+        return f"\\t({s},{dur_ms},1.6,\\fscx0\\fscy0\\alpha&HFF&)"
+    if kind == "zoompast":   # grows until it flies past the viewer
+        return f"\\t({s},{dur_ms},2.0,\\fscx400\\fscy400\\alpha&HFF&)"
+    if kind == "dissolve":   # breaks up and drifts off
+        return f"\\t({s},{dur_ms},\\blur14\\fsp30\\alpha&HFF&)"
+    if kind == "glitch":
+        step = max(40, d_ms // 6)
+        out = ""
+        for k in range(6):
+            a, b = s + k * step, s + (k + 1) * step
+            out += f"\\t({a},{b},\\fax{0.35 if k % 2 else -0.35}\\alpha&H{'FF' if k % 2 else '40'}&)"
+        return out + f"\\t({s + 6 * step},{s + 6 * step + 1},\\alpha&HFF&)"
+    if kind in ("slide", "fall"):   # moves away (when the entrance did not use \\move) and fades
+        tilt = "\\frz-25" if kind == "fall" else ""
+        return f"\\t({s},{dur_ms},2.0,\\alpha&HFF&{tilt})"
     return ""
 
 
-def _emphasis(kind: str, dur_ms: int, start_ms: int) -> str:
+def _exit_move(kind: str, pos: str, x: float, y: float, dur_ms: int, d_ms: int, direction: str, W: float, H: float) -> str:
+    """Slide out / fall away need a \\move in the exit window; only possible if the entrance did not move."""
+    if kind not in ("slide", "fall") or "\\move" in pos:
+        return pos
+    s = max(0, dur_ms - d_ms)
+    if kind == "fall":
+        return f"\\move({x:.1f},{y:.1f},{x + W * 0.05:.1f},{y + H * 0.45:.1f},{s},{dur_ms})"
+    dx, dy = {"left": (-W, 0), "right": (W, 0), "up": (0, -H * 0.4), "down": (0, H * 0.4)}.get(direction, (W, 0))
+    return f"\\move({x:.1f},{y:.1f},{x + dx:.1f},{y + dy:.1f},{s},{dur_ms})"
+
+
+def _emphasis(kind: str, dur_ms: int, start_ms: int, accent: str = "#FFD400") -> str:
     out = ""
     if kind == "pulse":
         t = start_ms
@@ -477,6 +537,43 @@ def _emphasis(kind: str, dur_ms: int, start_ms: int) -> str:
             out += f"\\t({t},{t + 250},\\frz{3 * sgn})"
             t += 250
             sgn = -sgn
+    elif kind == "shake":   # fast side to side (a tilt around a far-away origin moves it sideways)
+        t, sgn = start_ms, 1
+        while t + 60 < dur_ms:
+            out += f"\\t({t},{t + 60},\\frz{0.6 * sgn:.1f})"
+            t += 60
+            sgn = -sgn
+    elif kind == "rotate":
+        t, a = start_ms, 0
+        while t + 1500 <= dur_ms:
+            a += 360
+            out += f"\\t({t},{t + 1500},\\frz{a})"
+            t += 1500
+    elif kind == "blink":
+        t, on = start_ms, False
+        while t + 450 < dur_ms:
+            out += f"\\t({t},{t + 1},\\alpha&H{'00' if on else 'FF'}&)"
+            t += 450
+            on = not on
+    elif kind == "glow":
+        t = start_ms
+        c = ass_color(accent)
+        out += f"\\3c{c}"
+        while t + 1000 < dur_ms:
+            out += f"\\t({t},{t + 500},\\bord10\\blur6)\\t({t + 500},{t + 1000},\\bord4\\blur1)"
+            t += 1000
+    return out
+
+
+def _cascade(raw: str, d_ms: int, ease: str) -> str:
+    """Letters arrive one after another in a wave (inline tags per letter)."""
+    n = max(1, len(raw))
+    step = min(60, max(18, d_ms // n))
+    out = ""
+    for i, ch in enumerate(raw):
+        a = i * step
+        out += (f"{{\\alpha&HFF&\\fscy40\\t({a},{a + 220},{EASE.get(ease, 0.45)},\\alpha&H00&\\fscy100)}}"
+                + esc(ch))
     return out
 
 
@@ -552,7 +649,21 @@ def text_events(doc: AssDoc, project: dict, faces: FaceLookup | None) -> None:
                         f"{font_tags(fam, subsize, False, accent, 0, '#000000', 0)}{out_tags}}}{sub}")
             continue
 
-        pos, tin = _anim_in(ain, x, y, d_ms, direction, size * 0.8)
+        ease = it.get("easing") or "ease-out"
+        pos, tin = _anim_in(ain, x, y, d_ms, direction, size * 0.8, ease, (tw, th))
+        pos = _exit_move(aout, pos, x, y, dur_ms, min(d_ms, 450), direction, W, H)
+        emph = _emphasis(it.get("emphasis", "none"), dur_ms - min(d_ms, 350), d_ms, accent)
+        if it.get("emphasis") == "ticker":   # text runs sideways across the screen, again and again
+            span_px = W + tw
+            loop_s = max(2.5, span_px / (W * 0.45))
+            t0 = s
+            while t0 < e - 0.05:
+                t1 = min(e, t0 + loop_s)
+                ms = int((t1 - t0) * 1000)
+                doc.add(layer + 1, t0, t1, f"{{\\an5\\move({W + tw / 2:.1f},{y:.1f},{W + tw / 2 - span_px * (t1 - t0) / loop_s:.1f},{y:.1f},0,{ms})"
+                                         f"{font_tags(fam, size, bold, color, outline, '#000000', shadow)}}}{text}")
+                t0 = t1
+            continue
         drift = ""
         if typ == "keyword" or it.get("emphasis") == "float":
             # gentle upward float for the whole time on screen
@@ -581,6 +692,24 @@ def text_events(doc: AssDoc, project: dict, faces: FaceLookup | None) -> None:
         if typ == "keyword":
             color = it.get("color") or accent
         tags = f"\\an5{pos}\\org({x:.1f},{y:.1f}){font_tags(fam, size, bold, color, outline, '#000000', shadow)}{tin}{emph}{out_tags}"
+        if ain == "drawon":   # an underline draws itself under the text
+            uw = tw * 1.04
+            doc.add(layer, s, e, f"{{\\an7\\pos({x - uw / 2:.1f},{y + th / 2 + size * 0.08:.1f})\\bord0\\shad0\\1c{ass_color(accent)}"
+                                 f"\\fscx0\\t(0,{d_ms},0.5,\\fscx100){out_tags}\\p1}}m 0 0 l {uw:.0f} 0 l {uw:.0f} {max(6, size * 0.1):.0f} l 0 {max(6, size * 0.1):.0f}")
+            tags = tags.replace("\\fad(", "\\fad(") + f"\\fad({min(d_ms, 300)},0)"
+        if it.get("emphasis") == "shine":   # a band of light passes across, every 1.6 s
+            x0, y0, y1 = x - tw / 2 - 40, y - th / 2 - 10, y + th / 2 + 10
+            t, k = d_ms, 0
+            while t + 700 < dur_ms and k < 20:
+                doc.add(layer + 2, s + t / 1000, s + (t + 700) / 1000,
+                        f"{{\\an5\\pos({x:.1f},{y:.1f}){font_tags(fam, size, bold, '#FFFFFF', 0, '#000000', 0)}\\1a&H30&"
+                        f"\\clip({x0:.0f},{y0:.0f},{x0 + 30:.0f},{y1:.0f})\\t(0,700,\\clip({x0 + tw + 50:.0f},{y0:.0f},{x0 + tw + 80:.0f},{y1:.0f}))}}{text}")
+                t += 1600
+                k += 1
+        if ain == "cascade":
+            body = _cascade(it.get("text") or "", d_ms, ease)
+            doc.add(layer + 1, s, e, f"{{{tags}}}{body}")
+            continue
         if ain == "typewriter":
             raw = it.get("text") or ""
             n = len(raw)
@@ -636,6 +765,21 @@ def sticker_events(doc: AssDoc, project: dict) -> None:
             extra = f"\\fad({d_ms},0)"
         elif anim == "spin":
             extra = f"\\alpha&HFF&\\t(0,{d_ms},\\alpha&H00&)\\frz{rot - 360:.1f}\\t(0,{d_ms},\\frz{rot:.1f})"
+        elif anim == "drop":
+            pos = f"\\move({x:.1f},{y - size * 1.6:.1f},{x:.1f},{y:.1f},0,{int(d_ms * 0.7)})"
+            extra = f"\\t({int(d_ms * .7)},{int(d_ms * .85)},\\fscy{sc * 0.82:.0f})\\t({int(d_ms * .85)},{d_ms},\\fscy{sc:.0f})"
+        elif anim == "zoom":
+            extra = f"\\fscx{sc * 3:.0f}\\fscy{sc * 3:.0f}\\alpha&HFF&\\t(0,{d_ms},0.35,{scale}\\alpha&H00&)"
+            scale = ""
+        elif anim == "flip":
+            extra = f"\\fry90\\t(0,{d_ms},0.5,\\fry0)"
+        elif anim == "float":
+            pos = f"\\move({x:.1f},{y:.1f},{x:.1f},{y - size * 0.25:.1f},0,{dur_ms})"
+            extra = f"\\fad({min(d_ms, 250)},0)"
+        elif anim in ("wiggle", "shake", "rotate", "blink"):
+            extra = f"\\fad({min(d_ms, 200)},0)" + _emphasis(anim, dur_ms - 200, d_ms).replace("\\frz", "\\frz" if anim == "rotate" else "\\frz")
+            if anim in ("wiggle", "shake"):   # around the sticker's own rotation
+                extra = re.sub(r"\\frz(-?[\d.]+)", lambda m: f"\\frz{rot + float(m.group(1)) * (1 if anim == 'wiggle' else 4):.1f}", extra)
         if anim == "pulse":
             t = 0
             while t + 600 < dur_ms:

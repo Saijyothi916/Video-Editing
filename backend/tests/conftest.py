@@ -20,6 +20,7 @@ sys.path.insert(0, str(BACKEND))
 _tmp = Path(tempfile.mkdtemp(prefix="studio-test-"))
 os.environ["STUDIO_DATA"] = str(_tmp)
 os.environ.setdefault("STUDIO_WHISPER_MODEL", "base")
+os.environ.setdefault("STUDIO_AI_IMAGES", "off")  # tests never call online image services (test_ai_visuals fakes them)
 os.environ.pop("ANTHROPIC_API_KEY", None)
 _models = Path(os.environ.get("STUDIO_TEST_MODELS", STUDIO / "data" / "models"))
 if _models.is_dir():

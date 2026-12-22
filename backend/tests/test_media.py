@@ -297,3 +297,23 @@ def test_professional_reel_pipeline(talk_project):
     res = jobs.run_inline(ex.export, p["id"], p, {"preset": "reel", "resolution": "1080p", "quality": "draft"})
     info = ffutil.probe(storage.exports_dir(p["id"]) / res["file"])
     assert (info["width"], info["height"]) == (1080, 1920) and abs(info["duration"] - total_duration(p)) < 0.2
+
+
+@pytest.mark.parametrize("a_in,a_out,loop", [("rise", "slide", "shine"), ("wipe", "fall", "glow"), ("cascade", "glitch", "blink"),
+                                             ("drawon", "zoompast", "rotate"), ("flip", "dissolve", "ticker"),
+                                             ("spin", "shrink", "shake"), ("blur", "fade", "pulse"), ("zoom", "slide", "none")])
+def test_reel_library_text_animations(captioned, a_in, a_out, loop):
+    """The entrance / exit / loop animations of the reel animation library, on a title."""
+    from app.captions import ass
+    from app.schema import make_item
+    p = copy.deepcopy(captioned)
+    p["captions"]["enabled"] = False
+    p["tracks"]["text"]["items"] = [make_item("text", start=0.5, duration=3.0, text="SQL JOINS", animIn=a_in, animOut=a_out,
+                                             emphasis=loop, easing="spring", animDuration=0.6)]
+    doc = ass.build_ass(p, 1080, 1920) if "build_ass" in dir(ass) else None
+    frames = [frame_rgb(ex.render_frame(p["id"], p, t, 270)) for t in (0.6, 2.0, 3.45)]
+    q = copy.deepcopy(p)
+    q["tracks"]["text"]["items"] = []
+    base = frame_rgb(ex.render_frame(p["id"], q, 2.0, 270))
+    assert np.abs(frames[1].astype(int) - base.astype(int)).mean() > 0.05, "title visible mid-way"
+    assert np.abs(frames[0].astype(int) - frames[1].astype(int)).mean() > 0.01, "entrance animates"

@@ -46,7 +46,7 @@ export default function Dashboard({ health, catalog }: { health: Health | null; 
         </div>
       </header>
 
-      <QuickEdit catalog={catalog} />
+      <QuickEdit catalog={catalog} health={health} />
 
       <section className="new-project">
         <h2>Advanced: start an empty project</h2>

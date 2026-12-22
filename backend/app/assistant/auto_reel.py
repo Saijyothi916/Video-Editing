@@ -176,6 +176,22 @@ def topic_candidates(words: list[dict], total: float, kinds: set[str] | None = N
             add("metric-cvr", i, 4.5, {"fx": "metric-card", "opts": {"metric": "cvr"}}, 11.0)
         if t == "funnel":
             add("funnel", i, 5.5, {"fx": "ads-funnel"})
+        # reel animation library motion graphics
+        if t == "where" and ("sql" in text or "query" in text or "filter" in text or "table" in text):
+            add("where", i, 5.0, {"fx": "table-highlight", "opts": {"rows": "1,3", "title": "WHERE keeps only matching rows"}}, 11.5)
+        if t in ("query", "code", "select") and "sql" in text and "code" not in seen:
+            seen.add("code")
+            out.append((10.5, words[i]["start"] - 0.2, 5.0, {"fx": "code-reveal"}))
+        if t in ("steps", "process", "workflow", "pipeline"):
+            add("flow", i, 5.5, {"fx": "flowchart"}, 10.5)
+        if t in ("click", "tap", "press") and lw[i + 1:i + 3] and any(x in ("button", "publish", "the", "on") for x in lw[i + 1:i + 3]):
+            btn = next((words[j]["text"].strip(",.!?").capitalize() for j in range(i + 1, min(len(lw), i + 5))
+                        if lw[j] not in FILLER and lw[j] not in ("button", "on")), "Publish")
+            add("click", i, 3.5, {"fx": "cursor-click", "text": btn}, 10.5)
+        if t.endswith("%") or (t in ("percent", "percentage") and i and re.fullmatch(r"\d+(\.\d+)?", lw[i - 1])):
+            val = re.sub(r"[^\d.]", "", t if t.endswith("%") else lw[i - 1])
+            if val:
+                add(f"donut-{val}", max(0, i - (0 if t.endswith('%') else 1)), 4.0, {"fx": "donut", "opts": {"value": val}}, 10.0)
     return out
 
 
@@ -402,6 +418,151 @@ def text_video(ctx: Ctx, p: dict, text: str, fmt: str = "9:16") -> dict:
     return p
 
 
+AI_EVERY = {"none": None, "few": 20.0, "some": 12.0, "lots": 8.0}   # seconds between online pictures
+
+
+def add_ai_visuals(ctx: Ctx, p: dict, words: list[dict], edit_style: str, amount: str, full: bool = False,
+                   limit: int = 10, look: str | None = None) -> dict:
+    """Online pictures for the important sentences (ai/visuals.py), as animated cards that avoid the other
+    animations, or full screen behind each line of a text video. Offline or failing: logged, edit continues."""
+    from ..ai import visuals as av
+    prov = av.provider()
+    if prov == "off" or not words:
+        return p
+    aspect = p["settings"].get("aspect") or "9:16"
+    sents = av.sentences(words, min_words=3 if full else 5)
+    if not full:
+        every = AI_EVERY.get(amount, 12.0)
+        if every is None:
+            return p
+        busy = [(x["start"] - 0.5, x["start"] + x["duration"] + 0.5) for x in p["tracks"]["fx"]["items"]]
+        picked, last = [], -1e9
+        for sn in sorted(sents, key=lambda x: -sum(1 for w in words if w.get("hl") and sn["start"] <= w["start"] <= sn["end"])):
+            if any(a < sn["end"] and sn["start"] < b for a, b in busy) or any(abs(sn["start"] - q["start"]) < every for q in picked):
+                continue
+            picked.append(sn)
+        sents = sorted(picked, key=lambda x: x["start"])
+    if prov == "pollinations":   # free tier is slow: fewer, well-spread pictures
+        limit = min(limit, av.FREE_LIMIT)
+        if len(sents) > limit:
+            step = len(sents) / limit
+            sents = [sents[int(i * step)] for i in range(limit)]
+    sents = sents[:limit]
+    if not sents:
+        return p
+    p["tracks"]["fx"]["items"] = [x for x in p["tracks"]["fx"]["items"] if x.get("auto") != "auto_reel_ai"]
+    made, reason = [], None
+    total = total_duration(p)
+    for k, sn in enumerate(sents):
+        ctx.progress(k / len(sents), f"Creating picture {k + 1} of {len(sents)} online ({prov}"
+                     + (", free: about 45 s each)" if prov == "pollinations" else ")"))
+        try:
+            src = av.generate(av.scene_prompt(sn["text"], edit_style, look), aspect)
+        except Exception as e:
+            reason = str(e)[:200]
+            if k == 0 or "HTTP 4" in reason or "urlopen" in reason or "Errno" in reason:
+                break          # offline, no key or refused: do not wait on every sentence
+            continue
+        aid = uid("m_")
+        d = storage.media_dir(ctx.pid, aid)
+        dst = d / "source.png"
+        dst.write_bytes(src.read_bytes())
+        storage.update_asset(ctx.pid, aid, id=aid, name=f"AI picture {k + 1}.png", path=str(dst), status="queued", ready=False,
+                             added=time.time(), generated="ai-image", prompt=sn["text"][:200])
+        from ..media.ingest import ingest
+
+        class _J:
+            def update(self, f, msg=None):
+                pass
+        ingest(_J(), ctx.pid, aid, str(dst))
+        s0 = max(0.0, sn["start"] - 0.2)
+        dur = min(total - s0, max(2.0, sn["end"] - sn["start"] + 0.6) if full else min(4.0, max(2.5, sn["end"] - sn["start"] + 0.5)))
+        opts = {"image": str(dst), "motion": "spin" if look == "3d-object" else ["zoom-in", "pan-left", "zoom-out", "pan-right"][k % 4]}
+        if look == "stop-motion":
+            opts["stop_motion"] = "8"
+        if full:
+            opts.update(full="1", dim="0.35")
+        item = make_item("fx", fx="ai-image", start=round(s0, 2), duration=round(dur, 2), text="", opts=opts)
+        item["auto"] = "auto_reel_ai"
+        made.append(item)
+    p["tracks"]["fx"]["items"] = made + p["tracks"]["fx"]["items"]   # pictures first: cards draw on top
+    p["assets"] = storage.load_assets(ctx.pid)
+    if made:
+        ctx.log.append(f"Online AI pictures: {len(made)} ({av.status()['note']})")
+    if reason:
+        if "FREE_LIMIT" in reason or "HTTP 402" in reason or "HTTP 429" in reason:
+            reason = ("the free picture service is busy (it allows about 1 picture per 45 seconds per network). "
+                      "Press START again later, or add a GEMINI_API_KEY for faster, better pictures")
+        ctx.log.append(f"Online pictures {'skipped' if not made else 'partly skipped'}: {reason}")
+    return p
+
+
+def add_ai_videos(ctx: Ctx, p: dict, words: list[dict], edit_style: str, full: bool = False, look: str | None = None) -> dict:
+    """AI video clips (Veo / Sora, your key) for the most important sentences: picture-in-picture under your chin, or
+    full screen behind the text in a text video. Capped (ai/videos.py MAX_CLIPS); failures logged, edit continues."""
+    from ..ai import videos as avid
+    from ..ai import visuals as av
+    from ..media.ingest import ingest
+    from ..schema import DEFAULT_OVERLAY_CLIP, _merge_item
+    prov = avid.provider()
+    if prov == "off":
+        ctx.log.append("AI video clips: off. " + avid.status()["note"])
+        return p
+    sents = av.sentences(words, min_words=4)
+    busy = [(x["start"] - 0.3, x["start"] + x["duration"] + 0.3) for x in p["tracks"]["fx"]["items"]
+            if x.get("auto") != "auto_reel_ai" or not full]
+    ranked = sorted(sents, key=lambda sn: -(sum(1 for w in words if w.get("hl") and sn["start"] <= w["start"] <= sn["end"])
+                                             + (sn["end"] - sn["start"]) / 10))
+    picked = []
+    for sn in ranked:
+        if len(picked) >= avid.MAX_CLIPS:
+            break
+        if not full and any(a < sn["end"] and sn["start"] < b for a, b in busy):
+            continue
+        if any(abs(sn["start"] - q["start"]) < 6 for q in picked):
+            continue
+        picked.append(sn)
+    picked.sort(key=lambda x: x["start"])
+    p["tracks"]["overlay"]["clips"] = [c for c in p["tracks"]["overlay"]["clips"] if c.get("auto") != "auto_reel_video"]
+    aspect = p["settings"].get("aspect") or "9:16"
+    made, reason = 0, None
+    for k, sn in enumerate(picked):
+        msg = f"Creating video clip {k + 1} of {len(picked)} with {prov} (a few minutes each)"
+        ctx.progress(k / max(1, len(picked)), msg)
+        try:
+            src = avid.generate(avid.clip_prompt(sn["text"], edit_style, look), aspect,
+                                progress=lambda f, k=k: ctx.progress((k + f) / max(1, len(picked)), msg))
+        except Exception as e:
+            reason = str(e)[:200]
+            break
+        aid = uid("m_")
+        d = storage.media_dir(ctx.pid, aid)
+        dst = d / "source.mp4"
+        dst.write_bytes(src.read_bytes())
+        storage.update_asset(ctx.pid, aid, id=aid, name=f"AI video {k + 1}.mp4", path=str(dst), status="queued", ready=False,
+                             added=time.time(), generated="ai-video", prompt=sn["text"][:200])
+
+        class _J:
+            def update(self, f, msg=None):
+                pass
+        a = ingest(_J(), ctx.pid, aid, str(dst))
+        dur = min(float(a.get("duration") or 4), max(2.5, sn["end"] - sn["start"] + 0.8))
+        tr = ({"fit": "fill", "scale": 1.0, "x": 0.0, "y": 0.0} if full else
+              {"fit": "custom", "scale": 0.62, "x": 0.0, "y": 0.2})
+        c = _merge_item(DEFAULT_OVERLAY_CLIP, {"assetId": aid, "in": 0.0, "out": round(dur, 3),
+                                               "start": round(max(0.0, sn["start"] - 0.2), 3), "muted": True}, "c_")
+        c["transform"].update(tr)
+        c["auto"] = "auto_reel_video"
+        p["tracks"]["overlay"]["clips"].append(c)
+        made += 1
+    p["assets"] = storage.load_assets(ctx.pid)
+    if made:
+        ctx.log.append(f"AI video clips: {made} ({avid.status()['note']})")
+    if reason:
+        ctx.log.append(f"AI video clips {'skipped' if not made else 'partly skipped'}: {reason}")
+    return p
+
+
 def add_animation_sounds(ctx: Ctx, p: dict, fx: list[dict]) -> dict:
     """earshot sound effects in sync with the animations: a swoosh as a card slides in, a pop per checklist
     tick, a stamp, a tap, a coin… (audio/sfx_library.py). Replaces the ones a previous run added."""
@@ -439,11 +600,15 @@ def add_animation_sounds(ctx: Ctx, p: dict, fx: list[dict]) -> dict:
      "prompt": "what you want, in plain words (optional)", "edit_style": f"one of {list(STYLES)}",
      "style": "caption style or 'auto'", "language": "auto, en or te", "amount": "animations: none, few, some, lots or 'auto'",
      "format": "9:16, 16:9, 1:1 or 4:5", "music": "auto, none, or a mood: calm, upbeat, corporate, cinematic, warm",
-     "cut_pauses": "remove long pauses (default true)", "sfx": "sound effects on the animations (default: the style's)"})
+     "cut_pauses": "remove long pauses (default true)", "sfx": "sound effects on the animations (default: the style's)",
+     "ai_visuals": "auto (online pictures when online) or off",
+     "ai_video": "auto (AI video clips with your Veo / Sora key, paid per second) or off",
+     "look": "picture look: auto, photo, whiteboard, paper-cut, 2d-character, 3d-object, isometric, stop-motion"})
 def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = None, script: str | None = None,
               prompt: str | None = None, style: str = "auto", language: str = "auto", amount: str = "auto",
               cut_pauses: bool = True, model: str | None = None, edit_style: str = "auto",
-              videos: list | None = None, format: str = "auto", music: str = "auto", sfx: bool | None = None) -> dict:
+              videos: list | None = None, format: str = "auto", music: str = "auto", sfx: bool | None = None,
+              ai_visuals: str = "auto", ai_video: str = "off", look: str = "auto") -> dict:
     from . import reel_ops
     from .planner import plan as plan_prompt
     from .ops import OPS
@@ -451,6 +616,13 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
     span = lambda a, b: (p0 + (p1 - p0) * a, p0 + (p1 - p0) * b)  # noqa: E731
     text_all = "\n".join(x for x in (script, prompt) if x)
     guess = infer_settings(text_all)
+    if look in (None, "", "auto"):
+        lt = (text_all or "").lower()
+        look = next((k for k, keys in (("whiteboard", ("whiteboard",)), ("paper-cut", ("paper cut", "paper-cut", "collage")),
+                                       ("2d-character", ("cartoon", "2d character", "animated character")),
+                                       ("isometric", ("isometric",)), ("stop-motion", ("stop motion", "stop-motion")),
+                                       ("3d-object", ("3d object", "3d product", "product spin")), ("photo", ("realistic", "photo"))
+                                       ) if any(x in lt for x in keys)), None)
     if script in (None, "") and prompt and guess["is_script"]:   # the one box held a script, not an instruction
         script, prompt = prompt, None
     if edit_style in (None, "", "auto"):
@@ -498,7 +670,8 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
         text = script or (prompt if guess["is_script"] else None)
         if not text:
             raise ValueError("Attach your video (or voice), or paste the script / text you want in the video.")
-        return _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1)
+        return _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1, ai_visuals,
+                                  ai_video, look)
     if not ids:
         raise ValueError("Attach a video to go with the voice recording (or paste text for a text video).")
     vs = [_wait_ready(ctx, x) for x in ids]
@@ -578,6 +751,15 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
     if prompt and re.search(r"\bno (sound effects|sfx)\b|without (sound effects|sfx)", prompt.lower()):
         sfx = False
     p = add_animation_sounds(ctx, p, fx if sfx else [])
+    if prompt and re.search(r"\bno (ai|online) (pictures|images|visuals)\b|offline", prompt.lower()):
+        ai_visuals = "off"
+    if ai_visuals != "off" and edit_style != "podcast":
+        ctx.p0, ctx.p1 = span(0.8, 0.84)
+        p = add_ai_visuals(ctx, p, topic_words if p["captions"].get("language") not in (None, "en") else words, edit_style, amount,
+                           look=look)
+    if ai_video not in (None, "", "off") and edit_style != "podcast":
+        ctx.p0, ctx.p1 = span(0.84, 0.86)
+        p = add_ai_videos(ctx, p, topic_words if p["captions"].get("language") not in (None, "en") else words, edit_style, look=look)
     if words and zooms and amount in ("some", "lots"):
         p = zoom_on_keywords(ctx, p, every=9.0 if amount == "some" else 6.0)
     p = add_transitions(ctx, p, type="fade", jump_cuts=True)
@@ -606,7 +788,8 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
     return p
 
 
-def _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1):
+def _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1, ai_visuals="auto",
+                       ai_video="off", look=None):
     ctx.p0, ctx.p1 = span(0.0, 0.4)
     p = set_aspect(ctx, p, aspect=FORMATS.get(str(format), "9:16"))
     p = text_video(ctx, p, text, FORMATS.get(str(format), "9:16"))
@@ -628,7 +811,15 @@ def _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx
     if fx:
         ctx.log.append("Animations: " + ", ".join(f"{f['fx']} at {f['start']:.1f}s" for f in fx))
     p = add_animation_sounds(ctx, p, fx if (sfx if sfx is not None else sty.get("sfx", True)) else [])
-    ctx.p0, ctx.p1 = span(0.8, 1.0)
+    if ai_visuals != "off":
+        ctx.p0, ctx.p1 = span(0.6, 0.85)
+        p = add_ai_visuals(ctx, p, words, edit_style, amount, full=True, limit=12, look=look)
+    if ai_video not in (None, "", "off"):
+        p = add_ai_videos(ctx, p, words, edit_style, full=True, look=look)
+        vids = [(c["start"], c["start"] + c["out"] - c["in"]) for c in p["tracks"]["overlay"]["clips"] if c.get("auto") == "auto_reel_video"]
+        p["tracks"]["fx"]["items"] = [x for x in p["tracks"]["fx"]["items"] if not (
+            x.get("auto") == "auto_reel_ai" and any(a < x["start"] + x["duration"] and x["start"] < b for a, b in vids))]
+    ctx.p0, ctx.p1 = span(0.85, 1.0)
     mood = sty["music"] if music in (None, "", "auto") else (None if music == "none" else music)
     if music != "none":   # no voice to duck under: the music can sit higher
         p = add_music(ctx, p, mood or "calm", 0.32)

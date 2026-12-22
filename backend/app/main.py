@@ -88,7 +88,9 @@ def health():
     anim_ok, anim_why = available()
     return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None, "gpuEncoders": hw_encoders(),
             "animations": anim_ok, "animationsNote": anim_why,
-            "whisperModel": WHISPER_MODEL, "rnnoise": rnnoise_available(), "claude": claude_available()}
+            "whisperModel": WHISPER_MODEL, "rnnoise": rnnoise_available(), "claude": claude_available(),
+            "aiVisuals": __import__("app.ai.visuals", fromlist=["status"]).status(),
+            "aiVideo": __import__("app.ai.videos", fromlist=["status"]).status()}
 
 
 @app.get("/api/catalog")

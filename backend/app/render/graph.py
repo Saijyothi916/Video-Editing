@@ -376,7 +376,11 @@ def compile_project(project: dict, W: int, H: int, fps: int, cache: Path, *, bas
                 ov = _overlay_clip(g, o, asset, idx, dur, W, H, fps, cache, geo, f"o{oi}")
                 nv = g.label("ov")
                 st = float(o["start"])
-                g.filters.append(f"[{vacc}][{ov}]overlay=x={int(geo.off_x)}:y={int(geo.off_y)}:eof_action=pass"
+                if geo.mode in ("fill", "panel"):   # cover: the clip is cropped to the frame (or band) in _overlay_clip
+                    ox, oy = 0, int(geo.panel_y if geo.mode == "panel" else 0)
+                else:
+                    ox, oy = int(geo.off_x), int(geo.off_y)
+                g.filters.append(f"[{vacc}][{ov}]overlay=x={ox}:y={oy}:eof_action=pass"
                                  f":enable='between(t,{f(st)},{f(st + dur)})'[{nv}]")
                 vacc = nv
         src_proj = project.get("_source") or project
@@ -546,6 +550,9 @@ def _overlay_clip(g: Graph, clip: dict, asset: dict, idx: int, dur: float, W: in
         chain.append("transpose=2")
     chain += pre_fit_filters(clip["color"], cache)
     chain.append(f"scale={geo.scaled_w}:{geo.scaled_h}:flags=lanczos")
+    if geo.mode in ("fill", "panel"):   # cover the frame (or the panel band): cut the overflow
+        ph = int(geo.panel_h) if geo.mode == "panel" and geo.panel_h else H
+        chain.append(f"crop={min(W, geo.scaled_w)}:{min(ph, geo.scaled_h)}:{int(geo.off_x)}:{int(geo.off_y)}")
     if clip["background"].get("mode") == "chroma":
         kc = (clip["background"].get("keyColor") or "#00d000").lstrip("#")
         chain.append(f"format=yuva420p,chromakey=color=0x{kc}:similarity={f(clip['background'].get('similarity', .18))}"

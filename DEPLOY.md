@@ -86,6 +86,11 @@ Then `sudo systemctl reload caddy`, and close port 8000 to the outside (`ufw den
 | `STUDIO_WHISPER_MODEL` | `small` | `medium`/`large-v3` for better Telugu (slower, needs more RAM; use a 4 GB+ instance) |
 | `STUDIO_MAX_UPLOAD_MB` | `2000` | Largest accepted upload |
 | `ANTHROPIC_API_KEY` | *(none)* | Optional: the AI assistant plans with Claude (billed to that key) |
+| `STUDIO_AI_IMAGES` | `auto` | Online AI pictures: `auto`, `gemini`, `openai`, `pollinations` (free) or `off` |
+| `GEMINI_API_KEY` | *(none)* | Optional: Google Gemini pictures and Veo video clips (billed to that key) |
+| `OPENAI_API_KEY` | *(none)* | Optional: OpenAI pictures and Sora video clips (billed to that key) |
+| `STUDIO_AI_VIDEO` | `auto` | AI video clips: `auto` (whichever key is set), `veo`, `sora` or `off`; switched on per edit |
+| `STUDIO_AI_VIDEO_MAX` / `STUDIO_AI_VIDEO_SECONDS` | `2` / `4` | Cost cap: clips per video and seconds per clip |
 | `PORT` | `8000` | Port inside the container (platforms like Render set it) |
 
 The first caption job downloads the Whisper model (about 0.5 GB for `small`) into `/data/models`.

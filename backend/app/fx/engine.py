@@ -2335,6 +2335,10 @@ def run(src, dst, plan, width=1080, stills=None, on_progress=None, crf=17, audio
                     # generic options for every effect: speed (animation pace), opacity (0-1)
                     sp = float(f.o.get('speed_x') or 1.0); op = f.o.get('opacity')
                     c.lt = (t - f.start) * sp
+                    sm_ = f.o.get('stop_motion')   # stop motion: the animation moves in small jumps (default 8 per second)
+                    if sm_ not in (None, '', '0', 0):
+                        st_ = float(sm_) if str(sm_).replace('.', '', 1).isdigit() and float(sm_) > 1 else 8.0
+                        c.lt = math.floor(c.lt * st_) / st_
                     if op not in (None, '') and float(op) < 0.999:
                         before = c.img.copy(); EFFECTS[f.name][0](c, f)
                         c.img = before + (c.img - before) * clamp(float(op))

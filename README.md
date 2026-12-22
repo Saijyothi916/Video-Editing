@@ -91,6 +91,44 @@ and nothing is ever published or spent.
 **Music**: `audio/music.py` synthesises an original bed (calm, upbeat, corporate, cinematic, warm), ported from
 the Meta Ads reel's underscore; it is royalty-free by construction and ducked under the voice.
 
+**Online AI pictures** (`ai/visuals.py`, effect `ai-image`): when the computer is online, START asks an image
+service for a picture of each important sentence (style-matched prompt, "no text, no logos") and animates it with
+a slow camera move: a glass card under your chin in a talking video (never over your face or on top of another
+animation), or full screen behind each line of a text video. Providers (`STUDIO_AI_IMAGES`, default `auto`):
+
+| Provider | Needs | Cost | Notes |
+|---|---|---|---|
+| Gemini (`gemini-2.5-flash-image`, `GEMINI_IMAGE_MODEL`) | `GEMINI_API_KEY` from Google AI Studio | billed by Google beyond any free allowance | best quality |
+| OpenAI (`gpt-image-1`, `OPENAI_IMAGE_MODEL`) | `OPENAI_API_KEY` | billed by OpenAI per picture | |
+| Pollinations | nothing | free | about 1 picture per 45 s per network (so at most 4 per video), lower resolution, small logo |
+| off | — | — | `STUDIO_AI_IMAGES=off`, or the 🌐 chip on the START screen |
+
+`auto` picks Gemini if its key is set, else OpenAI, else the free service. Keys stay in the server's environment
+(never in the browser). The sentence text is sent to the chosen service. Pictures are cached and saved in the
+project (Media tab). Offline, out of quota or refused: the edit finishes without them and says why.
+
+**AI video clips** (`ai/videos.py`): with your own key, START can also create short B-roll video clips for the
+most important sentences: Google Veo through the Gemini API (`GEMINI_API_KEY`, model `GEMINI_VIDEO_MODEL`) or
+OpenAI Sora (`OPENAI_API_KEY`, model `OPENAI_VIDEO_MODEL`). Both are billed per second, so clips are **off until
+you switch them on** (🎬 chip on the START screen), capped at `STUDIO_AI_VIDEO_MAX` clips (default 2) of
+`STUDIO_AI_VIDEO_SECONDS` (default 4 s), muted, picture-in-picture under your chin or full screen in text videos.
+Generation takes minutes per clip; failures are logged and the edit finishes without them. These connections
+are tested against recorded API shapes, not live (no key in the build environment).
+
+**Reel animation library** (from `Reel animation effects library - Animations.csv`):
+
+| Group | In the app |
+|---|---|
+| Entrance (14) | text titles: fade, pop, slide, rise up, drop, bounce, zoom in from large, spin, flip, wipe, blur, typewriter, letter cascade, draw on (underline); stickers: pop, bounce, slide, fade, drop, zoom, flip, spin |
+| Exit (7) | fade, slide out, shrink out, zoom out past camera, fall away, dissolve, glitch out |
+| Loop (9) | pulse, float, wiggle, shake, rotate, blink, glow pulse, shine sweep, scrolling ticker (titles; most also on stickers) |
+| Motion graphics (11) | count up, growing bar chart, line chart draw, donut fill, table row highlight, tables joining (`sql-join`), code line reveal, flowchart build, cursor click, shape morph, logo reveal (FX library) |
+| Style (7) | photo to motion (AI pictures with a slow camera move), stop motion (`stop_motion` on any effect, or say "stop motion"), whiteboard drawing, paper cut-out collage, 2D character, isometric scene (picture looks for the online AI pictures; say them in the START box), 3D object spin (`motion: spin`) |
+| Timing (7) | linear, ease out, ease in, ease in and out, overshoot, spring (Timing on a title), stagger (letter cascade, checklists, bars) |
+
+The auto-editor also places the new motion graphics: "WHERE" → table row highlight, a SQL query → code line
+reveal, "steps / process" → flowchart, "click the … button" → cursor click, "45 percent" → donut fill.
+
 **Sound effects** (`audio/sfx_library.py`, `backend/app/assets/sfx`): 24 sounds rendered with
 [earshot](https://github.com/Leonxlnx/earshot) (MIT, by Leon Lin; credits in `assets/sfx/CREDITS.md`): whoosh,
 swoosh, swipe, riser, glitch, pop, click, tap, tick, typing, message sent, notification, ding, error, camera

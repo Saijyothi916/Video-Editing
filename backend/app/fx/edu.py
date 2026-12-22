@@ -11,6 +11,7 @@ pass, or clearly example values.
 from __future__ import annotations
 
 import math
+import re
 
 from PIL import Image, ImageDraw
 
@@ -508,4 +509,324 @@ def fx_ads_funnel(c, e):
     _place(c, e, im, al, rise)
 
 
-EDU = ["sql-join", "ads-structure", "ads-objective", "ads-location", "ctr-funnel", "roas", "metric-card", "ads-funnel"]
+@effect("ai-image", "a picture (generated online from your words, or your own) in a glass card with a slow camera move; full screen behind the text in text videos")
+def fx_ai_image(c, e):
+    from .engine import cached
+    path = str(e.o.get("image") or "")
+    if not path:
+        return
+    try:
+        src = cached(e, "src", lambda: Image.open(path).convert("RGB"))
+    except Exception:
+        return
+    p = clamp(c.lt / max(0.1, e.d))
+    motion = str(e.o.get("motion") or ["zoom-in", "pan-left", "zoom-out", "pan-right"][int(abs(hash(path)) % 4)])
+    spin = motion == "spin"   # 3D object spin: the card turns like a coin (width follows cos)
+    z = {"zoom-in": 1.0 + 0.12 * p, "zoom-out": 1.12 - 0.12 * p}.get(motion, 1.08)
+    dx = {"pan-left": 0.5 - p, "pan-right": p - 0.5}.get(motion, 0.0)
+    full = str(e.o.get("full") or "") in ("1", "true", "yes")
+    if full:
+        W, H = c.W, c.H
+    else:
+        u = _u(c)
+        W, H = int(820 * u * float(e.o.get("size") or 1.0)), int(820 * u * float(e.o.get("size") or 1.0) * 0.75)
+    # cover the box at zoom z, then slide the window for the pan
+    sc = max(W / src.width, H / src.height) * z
+    rw, rh = int(src.width * sc), int(src.height * sc)
+    big = cached(e, ("big", rw, rh), lambda: src.resize((rw, rh), Image.BILINEAR)) if motion.startswith("pan") else src.resize((rw, rh), Image.BILINEAR)
+    ox = (rw - W) / 2 + dx * (rw - W) * 0.9
+    oy = (rh - H) / 2
+    frame = big.crop((int(ox), int(oy), int(ox) + W, int(oy) + H)).convert("RGBA")
+    al = clamp(c.lt / 0.35) * clamp((e.d - c.lt) / 0.35)
+    if full:
+        dim = Image.new("RGBA", frame.size, (0, 0, 0, int(255 * float(e.o.get("dim") or 0.28))))
+        frame.alpha_composite(dim)
+        comp(c, frame, 0, 0, al)
+        return
+    if spin:
+        k = abs(math.cos(math.pi * 2 * p * float(e.o.get("turns") or 1)))
+        frame = frame.resize((max(2, int(W * max(0.04, k))), H), Image.BILINEAR)
+        W = frame.width
+    r = int(36 * max(W, 200) / 820)
+    mask = Image.new("L", frame.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, W - 1, H - 1], r, fill=255)
+    frame.putalpha(mask)
+    card = Image.new("RGBA", (W + 8, H + 8), (0, 0, 0, 0))
+    ImageDraw.Draw(card).rounded_rectangle([0, 0, W + 7, H + 7], r + 4, fill=(255, 255, 255, 70))
+    card.alpha_composite(frame, (4, 4))
+    if e.o.get("text"):
+        d = ImageDraw.Draw(card, "RGBA")
+        f = font("uib", 26 * W / 820)
+        label = str(e.o.get("text"))[:40]
+        tw = f.getlength(label)
+        d.rounded_rectangle([20, H - 70 * W / 820, 44 + tw, H - 20 * W / 820], 16, fill=(15, 16, 22, 200))
+        d.text((32, H - 45 * W / 820), label, font=f, fill=TXT, anchor="lm")
+    _place(c, e, card, al, (1 - ease_out(c.lt / 0.45)))
+
+
+# ---------------------------------------------------------------- motion graphics (reel animation library)
+
+def _items(e, default):
+    return [x.strip() for x in str(e.o.get("text") or default).split("|") if x.strip()]
+
+
+def _pairs(e, default):
+    out = []
+    for it in _items(e, default):
+        name, _, v = it.rpartition(",") if "," in it else it.rpartition(" ")
+        try:
+            out.append((name.strip() or it, float(v.replace("%", "").replace("K", "000"))))
+        except ValueError:
+            out.append((it, 0.0))
+    return out
+
+
+@effect("donut", "a ring fills to a percentage while the number counts up")
+def fx_donut(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), CYAN)
+    pct = _num(e.o.get("value") or e.o.get("to"), 68)
+    p = _t(e, c)
+    W, H = 620 * u, 640 * u
+    im, d = _card(W, H, accent)
+    _title(d, 30 * u, 26 * u, str(e.o.get("title") or "Share"), u, accent, 24)
+    cx, cy, r = W / 2, 340 * u, 210 * u
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(52, 56, 68, 255), width=int(44 * u))
+    q = ease_out(p / 0.75)
+    if q > 0:
+        d.arc([cx - r, cy - r, cx + r, cy + r], -90, -90 + 360 * pct / 100 * q, fill=_a(accent, 1), width=int(44 * u))
+    d.text((cx, cy), f"{pct * q:.0f}%", font=font("uib", 96 * u), fill=TXT, anchor="mm")
+    if e.o.get("label"):
+        d.text((cx, H - 50 * u), str(e.o.get("label"))[:30], font=font("uim", 24 * u), fill=MUT, anchor="mm")
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("bar-chart", "bars rise from zero one after another, values counting up")
+def fx_bar_chart(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), VIOLET)
+    bars = _pairs(e, "Jan,20|Feb,35|Mar,50|Apr,80")[:6]
+    p = _t(e, c)
+    W, H = 900 * u, 560 * u
+    im, d = _card(W, H, accent)
+    _title(d, 30 * u, 26 * u, str(e.o.get("title") or "Growth"), u, accent, 24)
+    top = max(v for _, v in bars) or 1
+    bw = (W - 80 * u) / len(bars)
+    base = H - 70 * u
+    for k, (name, v) in enumerate(bars):
+        q = ease_out((p - k * 0.1) / 0.45)
+        x = 40 * u + k * bw + bw * 0.15
+        h = (base - 120 * u) * v / top * q
+        d.rounded_rectangle([x, base - h, x + bw * 0.7, base], int(12 * u), fill=_a(PAIR[k % len(PAIR)] if e.o.get("multi") else accent, 1))
+        if q > 0:
+            d.text((x + bw * 0.35, base - h - 24 * u), f"{v * q:,.0f}", font=font("uib", 24 * u), fill=TXT, anchor="mm")
+        d.text((x + bw * 0.35, base + 30 * u), name[:8], font=font("uim", 22 * u), fill=MUT, anchor="mm")
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("line-chart", "the line travels from left to right, a dot rides its tip")
+def fx_line_chart(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), GREEN)
+    pts = _pairs(e, "W1,2|W2,3|W3,3.5|W4,5|W5,7.5|W6,12")[:12]
+    p = _t(e, c)
+    W, H = 900 * u, 520 * u
+    im, d = _card(W, H, accent)
+    _title(d, 30 * u, 26 * u, str(e.o.get("title") or "Over time"), u, accent, 24)
+    lo, hi = min(v for _, v in pts), max(v for _, v in pts)
+    x0, x1, y0, y1 = 50 * u, W - 50 * u, H - 70 * u, 100 * u
+    xy = [(x0 + (x1 - x0) * k / max(1, len(pts) - 1), y0 - (y0 - y1) * (v - lo) / max(1e-6, hi - lo)) for k, (_, v) in enumerate(pts)]
+    for g in range(4):
+        yy = y1 + (y0 - y1) * g / 3
+        d.line([(x0, yy), (x1, yy)], fill=(50, 54, 66, 255), width=1)
+    q = ease_inout_(p / 0.8) * (len(xy) - 1)
+    k = int(q)
+    path = xy[:k + 1]
+    if k + 1 < len(xy):
+        f = q - k
+        path.append((xy[k][0] + (xy[k + 1][0] - xy[k][0]) * f, xy[k][1] + (xy[k + 1][1] - xy[k][1]) * f))
+    if len(path) > 1:
+        d.line(path, fill=_a(accent, 1), width=int(7 * u), joint="curve")
+    tx, ty = path[-1]
+    d.ellipse([tx - 12 * u, ty - 12 * u, tx + 12 * u, ty + 12 * u], fill=_a(TXT, 1))
+    for k2, (name, _) in enumerate(pts):
+        d.text((xy[k2][0], y0 + 30 * u), name[:5], font=font("uim", 20 * u), fill=MUT, anchor="mm")
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+def ease_inout_(x):
+    x = clamp(x)
+    return 3 * x * x - 2 * x * x * x
+
+
+@effect("count-up", "a big number climbs to its final value")
+def fx_count_up(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), AMBER)
+    raw = str(e.o.get("to") or e.o.get("text") or "10K")
+    m = re.match(r"^([^\d]*)([\d,.]+)(.*)$", raw)
+    pre, num, suf = (m.group(1), float(m.group(2).replace(",", "")), m.group(3)) if m else ("", 0.0, raw)
+    dec = len(m.group(2).split(".")[1]) if m and "." in m.group(2) else 0
+    p = _t(e, c)
+    W, H = 760 * u, 340 * u
+    im, d = _card(W, H, accent)
+    q = ease_out(p / 0.8)
+    d.text((W / 2, 150 * u), f"{pre}{num * q:,.{dec}f}{suf}", font=font("uib", 140 * u), fill=TXT, anchor="mm")
+    d.text((W / 2, 270 * u), str(e.o.get("label") or "followers")[:30], font=font("uim", 30 * u), fill=_a(accent, 1), anchor="mm")
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("table-highlight", "a table appears and its rows light up one by one (great for WHERE filters)")
+def fx_table_highlight(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), AMBER)
+    cols, rows = _table(e.o.get("table"), "name,dept,salary;Ravi,Sales,50000;Anu,IT,70000;Kiran,Sales,45000;Divya,HR,40000;Teja,IT,65000")
+    rows = rows[:7]
+    want = [int(x) - 1 for x in str(e.o.get("rows") or "").replace(" ", "").split(",") if x.isdigit()] or list(range(len(rows)))
+    p = _t(e, c)
+    rh = 46 * u
+    W, H = 900 * u, 120 * u + rh * (1 + len(rows))
+    im, d = _card(W, H, accent)
+    _title(d, 30 * u, 26 * u, str(e.o.get("title") or "Table"), u, accent, 24)
+    lit = clamp((p - 0.15) / 0.7) * len(want)
+    colors = [accent if (k in want and want.index(k) < lit) else None for k in range(len(rows))]
+    _draw_table(d, 30 * u, 86 * u, W - 60 * u, cols, rows, rh, u, None, 0, [1.0] * len(rows), colors)
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("code-reveal", "code appears one line at a time, the newest line highlighted")
+def fx_code_reveal(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), CYAN)
+    lines = [x for x in str(e.o.get("text") or "SELECT dept,\n  SUM(salary) AS total\nFROM employees\nGROUP BY dept;").replace("\\n", "\n").split("\n")][:10]
+    p = _t(e, c)
+    lh = 52 * u
+    W, H = 920 * u, 100 * u + lh * len(lines)
+    im, d = _card(W, H, accent)
+    for k, col in enumerate(((255, 95, 87), (254, 188, 46), (40, 200, 64))):
+        d.ellipse([30 * u + k * 30 * u, 26 * u, 46 * u + k * 30 * u, 42 * u], fill=col + (255,))
+    shown = clamp(p / 0.75) * len(lines)
+    f = font("mono", 28 * u)
+    for k, ln in enumerate(lines):
+        a = clamp(shown - k)
+        if a <= 0:
+            continue
+        y = 70 * u + k * lh
+        if k == int(min(shown, len(lines) - 0.01)):
+            d.rounded_rectangle([20 * u, y - 6 * u, W - 20 * u, y + lh - 10 * u], int(8 * u), fill=_a(accent, 0.14))
+        d.text((40 * u, y), f"{k + 1:>2}", font=f, fill=_a(MUT, a))
+        d.text((110 * u, y), ln[:48], font=f, fill=_a(TXT, a))
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("flowchart", "boxes and arrows appear step by step (processes, funnels)")
+def fx_flowchart(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), VIOLET)
+    steps = _items(e, "Post a reel|People watch|They follow|They buy")[:5]
+    p = _t(e, c)
+    bh, gap = 92 * u, 46 * u
+    W, H = 760 * u, 60 * u + len(steps) * (bh + gap)
+    im, d = _card(W, H, accent)
+    for k, st in enumerate(steps):
+        q = ease_out((p - k * (0.8 / len(steps))) / 0.25)
+        if q <= 0:
+            continue
+        y = 40 * u + k * (bh + gap) + (1 - q) * 20 * u
+        col = PAIR[k % len(PAIR)]
+        d.rounded_rectangle([90 * u, y, W - 90 * u, y + bh], int(20 * u), fill=_a(col, 0.22 * q), outline=_a(col, q), width=max(2, int(3 * u)))
+        d.text((W / 2, y + bh / 2), st[:26], font=font("uib", 32 * u), fill=_a(TXT, q), anchor="mm")
+        if k < len(steps) - 1 and q >= 1:
+            ax, ay = W / 2, y + bh + 6 * u
+            d.line([(ax, ay), (ax, ay + gap - 14 * u)], fill=_a(TXT, 0.8), width=max(2, int(4 * u)))
+            d.polygon([(ax - 12 * u, ay + gap - 18 * u), (ax + 12 * u, ay + gap - 18 * u), (ax, ay + gap - 4 * u)], fill=_a(TXT, 0.8))
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("cursor-click", "a pointer glides to a button and presses it (software demos)")
+def fx_cursor_click(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), VIOLET)
+    label = str(e.o.get("text") or "Publish")[:18]
+    p = _t(e, c)
+    W, H = 760 * u, 380 * u
+    im, d = _card(W, H, accent)
+    bx0, by0, bx1, by1 = W / 2 - 170 * u, 150 * u, W / 2 + 170 * u, 250 * u
+    pressed = p > 0.55
+    d.rounded_rectangle([bx0, by0, bx1, by1], int(50 * u), fill=_a(accent if pressed else (70, 74, 92), 1))
+    d.text((W / 2, (by0 + by1) / 2), ("✓ " if p > 0.7 else "") + label, font=font("uib", 40 * u), fill=TXT, anchor="mm")
+    q = ease_inout_(p / 0.5)
+    cx = 60 * u + (W / 2 + 40 * u - 60 * u) * q
+    cy = H - 40 * u + (210 * u - (H - 40 * u)) * q
+    if 0.5 < p < 0.75:
+        rr = 60 * u * (p - 0.5) / 0.25
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=_a(TXT, 1 - (p - 0.5) / 0.25), width=max(2, int(4 * u)))
+    s_ = 1.0 if not (0.5 < p < 0.6) else 0.85
+    pts = [(0, 0), (0, 52), (14, 40), (24, 62), (33, 58), (23, 37), (42, 37)]
+    d.polygon([(cx + x * u * s_, cy + y * u * s_) for x, y in pts], fill=(255, 255, 255, 255), outline=(20, 20, 20, 255))
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("shape-morph", "one shape changes smoothly into another (link two ideas)")
+def fx_shape_morph(c, e):
+    u = _u(c); accent = rgb(e.o.get("accent"), PINK)
+    a_lab, _, b_lab = str(e.o.get("text") or "Idea|Result").partition("|")
+    p = _t(e, c)
+    W, H = 760 * u, 560 * u
+    im, d = _card(W, H, accent)
+    q = ease_inout_((p - 0.2) / 0.5)
+    cx, cy, R = W / 2, 250 * u, 170 * u
+    n = 120
+    pts = []
+    for k in range(n):
+        ang = 2 * math.pi * k / n
+        circle = (math.cos(ang), math.sin(ang))
+        # a star with 5 points
+        rs = 1.0 if (k // (n // 10)) % 2 == 0 else 0.5
+        frac = (k % (n // 10)) / (n // 10)
+        rs = 1.0 - 0.5 * abs(math.sin(math.pi * (k % (n // 5)) / (n // 5)))
+        star = (math.cos(ang) * rs, math.sin(ang) * rs)
+        x = circle[0] + (star[0] - circle[0]) * q
+        y = circle[1] + (star[1] - circle[1]) * q
+        pts.append((cx + x * R, cy + y * R))
+    col = tuple(int(CYAN[i] + (accent[i] - CYAN[i]) * q) for i in range(3))
+    d.polygon(pts, fill=_a(col, 0.9))
+    d.text((W / 2, H - 70 * u), (a_lab if q < 0.5 else b_lab).strip()[:20], font=font("uib", 40 * u), fill=TXT, anchor="mm")
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+@effect("logo-reveal", "your logo (or initials) builds itself: ring draws, mark pops, name slides in")
+def fx_logo_reveal(c, e):
+    from .engine import cached
+    u = _u(c); accent = rgb(e.o.get("accent"), VIOLET)
+    name = str(e.o.get("text") or "Your brand")[:24]
+    p = _t(e, c)
+    W, H = 760 * u, 520 * u
+    im, d = _card(W, H, accent)
+    cx, cy, r = W / 2, 210 * u, 130 * u
+    q1 = ease_out(p / 0.4)
+    d.arc([cx - r, cy - r, cx + r, cy + r], -90, -90 + 360 * q1, fill=_a(accent, 1), width=int(12 * u))
+    q2 = ease_back(clamp((p - 0.3) / 0.3))
+    path = str(e.o.get("image") or "")
+    if q2 > 0:
+        if path:
+            try:
+                logo = cached(e, "logo", lambda: Image.open(path).convert("RGBA"))
+                sz = max(1, int(r * 1.4 * q2))
+                lg = logo.copy(); lg.thumbnail((sz, sz))
+                im.alpha_composite(lg, (int(cx - lg.width / 2), int(cy - lg.height / 2)))
+            except Exception:
+                path = ""
+        if not path:
+            ini = "".join(w[0] for w in name.split()[:2]).upper() or "B"
+            d.text((cx, cy), ini, font=font("uib", int(110 * u * max(0.05, q2))), fill=TXT, anchor="mm")
+    q3 = ease_out(clamp((p - 0.55) / 0.3))
+    if q3 > 0:
+        d.text((cx + (1 - q3) * 60 * u, 420 * u), name, font=font("uib", 48 * u), fill=_a(TXT, q3), anchor="mm")
+    al, rise = _env(c, e)
+    _place(c, e, im, al, rise)
+
+
+EDU = ["sql-join", "ads-structure", "ads-objective", "ads-location", "ctr-funnel", "roas", "metric-card", "ads-funnel", "ai-image", "donut", "bar-chart", "line-chart",
+       "count-up", "table-highlight", "code-reveal", "flowchart", "cursor-click", "shape-morph", "logo-reveal"]

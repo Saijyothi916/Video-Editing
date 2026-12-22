@@ -552,6 +552,29 @@ EDU = [
  {"fx": "metric-card", "label": "Metric formula (CPM, CPC, CTR, CVR, CPL, ROAS)", "desc": "A formula card with your numbers counting in",
   "options": {"metric": "cpm, cpc, ctr, cvr, cpl or roas", "spend": "", "impressions": "", "clicks": "", "conversions": "or leads",
               "revenue": "", "currency": "default ₹", **COMMON}},
+ {"fx": "ai-image", "label": "AI picture (online)", "desc": "A picture generated online from your words (or your own image) in a glass card with a slow camera move",
+  "options": {"image": "path of the picture (filled in by the auto-editor)", "motion": "zoom-in, zoom-out, pan-left, pan-right or spin",
+              "full": "1 = full screen behind the text", "text": "small label", "dim": "full screen: darken 0–1", **COMMON}},
+ {"fx": "donut", "label": "Donut fill", "desc": "A ring fills to a percentage while the number counts up",
+  "options": {"value": "percent, e.g. 68", "title": "", "label": "", **COMMON}},
+ {"fx": "bar-chart", "label": "Growing bar chart", "desc": "Bars rise from zero one after another",
+  "options": {"text": "label,value|label,value", "title": "", "multi": "1 = one colour per bar", **COMMON}},
+ {"fx": "line-chart", "label": "Line chart draw", "desc": "The line travels from left to right",
+  "options": {"text": "label,value|label,value", "title": "", **COMMON}},
+ {"fx": "count-up", "label": "Count up", "desc": "A big number climbs to its final value",
+  "options": {"to": "e.g. 10K, ₹2,500, 98%", "label": "", **COMMON}},
+ {"fx": "table-highlight", "label": "Table row highlight", "desc": "Rows light up one by one (WHERE filters, JOIN matches)",
+  "options": {"table": "header;row;row", "rows": "row numbers to light, e.g. 1,3", "title": "", **COMMON}},
+ {"fx": "code-reveal", "label": "Code line reveal", "desc": "Code appears one line at a time (SQL, Python)",
+  "options": {"text": "your code (new lines kept)", **COMMON}},
+ {"fx": "flowchart", "label": "Flowchart build", "desc": "Boxes and arrows appear step by step",
+  "options": {"text": "step|step|step", **COMMON}},
+ {"fx": "cursor-click", "label": "Cursor click", "desc": "A pointer moves and presses a button",
+  "options": {"text": "button label", **COMMON}},
+ {"fx": "shape-morph", "label": "Shape morph", "desc": "One shape changes smoothly into another",
+  "options": {"text": "first idea|second idea", **COMMON}},
+ {"fx": "logo-reveal", "label": "Logo reveal", "desc": "Your logo (or initials) builds itself, then the name slides in",
+  "options": {"text": "brand name", "image": "logo file path (optional)", **COMMON}},
  {"fx": "ads-funnel", "label": "Ad funnel", "desc": "Awareness → Consideration → Conversion builds stage by stage",
   "options": {"text": "stage::detail|stage::detail", "title": "", **COMMON}},
 ]
@@ -568,11 +591,14 @@ CATEGORIES = {
     "Camera moves": ["lean-in", "slow-push", "locked-on", "over-the-shoulder-zoom", "rabbit-hole", "pause-point"],
     "Headlines and overlays": ["split-headline", "headline-box", "broll-split", "reject-stamp", "countdown-flip", "shortcut-rain"],
     "Looks and transitions": ["moody", "swipe", "dot-reveal"],
-    "SQL explainers": ["sql-join"],
+    "SQL explainers": ["sql-join", "table-highlight", "code-reveal"],
     "Marketing and ads": ["ads-structure", "ads-objective", "ads-location", "ads-funnel"],
-    "Data visualisation": ["ctr-funnel", "roas", "metric-card"],
+    "Data visualisation": ["ctr-funnel", "roas", "metric-card", "donut", "bar-chart", "line-chart", "count-up"],
+    "Diagrams and demos": ["flowchart", "cursor-click", "shape-morph", "logo-reveal"],
+    "AI pictures (online)": ["ai-image"],
 }
-GENERIC = {"opacity": "0–1, default 1", "speed_x": "animation speed, default 1"}
+GENERIC = {"opacity": "0–1, default 1", "speed_x": "animation speed, default 1",
+           "stop_motion": "1 = moves in small jumps (stop motion), or jumps per second"}
 
 
 def category(fx: str) -> str:

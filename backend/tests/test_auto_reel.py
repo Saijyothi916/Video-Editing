@@ -166,7 +166,7 @@ def test_explainer_cards_render(media, tmp_path):  # TEST 5 for the new cards (t
     import subprocess
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(media["talk"]), "-t", "4", "-vf",
                     "crop=405:720:740:0,scale=540:960", str(src)], check=True)
-    for name in EDU:
+    for name in [n for n in EDU if n != "ai-image"]:   # ai-image needs a picture: tests/test_ai_visuals.py
         out = tmp_path / f"{name}.png"
         fxengine.run(str(src), str(out), [{"fx": name, "start": 0.0, "end": 3.5}], 540, stills=["2.8"])
         im = np.asarray(Image.open(out).convert("RGB")).astype(int)

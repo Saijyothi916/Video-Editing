@@ -77,7 +77,8 @@ DEFAULT_TEXT = {
     "color": "#FFFFFF", "accent": "#FFD400", "bg": "none",  # none | box | pill | bar
     "bgColor": "#000000", "bgOpacity": 0.6, "outline": 4, "shadow": 2,
     "animIn": "pop", "animOut": "fade", "animDuration": 0.4, "direction": "up",
-    "emphasis": "none",  # none | pulse | float | wiggle (while on screen)
+    "easing": "ease-out",  # linear | ease-out | ease-in | ease-in-out | overshoot | spring
+    "emphasis": "none",  # none | pulse | float | wiggle | shake | rotate | blink | glow | shine | ticker (while on screen)
     "layer": 0,
 }
 
@@ -86,7 +87,7 @@ DEFAULT_STICKER = {
     "shape": "arrow",  # arrow | pointer | star | heart | check | cross | circle | burst | sparkle | fire | like | bell
     "x": 0.5, "y": 0.5, "size": 160, "rotation": 0.0,
     "color": "#FFD400", "outline": "#000000",
-    "anim": "pop",  # pop | bounce | slide | fade | pulse | spin | point
+    "anim": "pop",  # pop | bounce | slide | fade | pulse | spin | point | drop | zoom | flip | float | wiggle | shake | rotate | blink
     "direction": "left", "animDuration": 0.35, "layer": 1,
 }
 
