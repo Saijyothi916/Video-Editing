@@ -67,8 +67,8 @@ export interface Effect {
   id: string; start: number; duration: number; type: string; amount: number; x: number; y: number;
 }
 
-export interface FxItem { id: string; start: number; duration: number; fx: string; text: string; opts: Record<string, string> }
-export interface FxInfo { fx: string; label: string; desc: string; options: Record<string, string>; kind: "camera" | "graphic" | "look"; base?: string; look?: string }
+export interface FxItem { id: string; start: number; duration: number; fx: string; text: string; opts: Record<string, string>; auto?: string; alts?: { fx: string; text?: string; opts?: Record<string, string> }[] }
+export interface FxInfo { fx: string; label: string; desc: string; options: Record<string, string>; kind: "camera" | "graphic" | "look"; category?: string; base?: string; look?: string }
 
 export interface Word { id: string; assetId: string; start: number; end: number; text: string; hl: boolean; conf: number }
 

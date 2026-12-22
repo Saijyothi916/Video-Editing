@@ -59,8 +59,11 @@ export default function AutoReelPanel() {
   const [script, setScript] = useState("");
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState("auto");
+  const prev = (p as any).autoReel || {};
+  const [editStyle, setEditStyle] = useState<string>(prev.style || "educational");
+  const [format, setFormat] = useState<string>(prev.format || "9:16");
   const [language, setLanguage] = useState("auto");
-  const [amount, setAmount] = useState<Amount>("some");
+  const [amount, setAmount] = useState<Amount | "auto">("auto");
   const [cut, setCut] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -83,7 +86,7 @@ export default function AutoReelPanel() {
       setBusy("Making your Reel…");
       const out = await ed.runOps([{ op: "auto_reel", args: {
         video: vid, audio: aud, script: script.trim() || undefined, prompt: prompt.trim() || undefined,
-        style, language, amount, cut_pauses: cut,
+        style, language, amount, cut_pauses: cut, edit_style: editStyle, format,
       } }], "Auto Reel");
       setLog(out);
       setVideoFile(null);
@@ -173,18 +176,23 @@ export default function AutoReelPanel() {
       </Section>
 
       <Section title="4. Style">
+        <Select label="Editing style" value={editStyle} onChange={setEditStyle}
+          options={Object.entries((ed.catalog as any).editStyles || {}).map(([k, v]: [string, any]) => [k, v.label] as [string, string])} />
+        <Select label="Output format" value={format} onChange={setFormat}
+          options={[["9:16", "Reel / Shorts 1080×1920"], ["16:9", "YouTube 1920×1080"], ["1:1", "Square 1080×1080"], ["4:5", "Portrait 1080×1350"]]} />
         <Select label="Caption style" value={style} onChange={setStyle}
-          options={[["auto", "Auto (creator; Telugu pop for Telugu)"], ...Object.keys(ed.catalog.captionPresets).map((k) => [k, k] as [string, string])]} />
+          options={[["auto", "Auto (from the editing style)"], ...Object.keys(ed.catalog.captionPresets).map((k) => [k, k] as [string, string])]} />
         <Segmented label="Language" value={language} onChange={setLanguage} options={[["auto", "Auto"], ["en", "English"], ["te", "Telugu"]]} />
         <Segmented label="Animations" value={amount} onChange={(v) => setAmount(v as Amount)}
-          options={[["none", "None"], ["few", "Few"], ["some", "Some"], ["lots", "Lots"]]} />
+          options={[["auto", "Style"], ["none", "None"], ["few", "Few"], ["some", "Some"], ["lots", "Lots"]]} />
         <Toggle label="Cut long pauses" value={cut} onChange={setCut} />
         <Hint>Animations are picked from your words: steps (“first… second…”) → checklist, numbers (“10K”, “50 percent”) →
-          counting graph, “don't / mistake” → stamp, “follow” → Follow button, “comment” → comment box, key words → big word behind you or a punch-in.</Hint>
+          counting graph, JOINs → animated SQL tables, campaign / ad set / objective / location / CTR / ROAS / CPC → marketing cards, “don't / mistake” → stamp, “follow” → Follow button, “comment” → comment box, key words → big word behind you or a punch-in.</Hint>
       </Section>
 
       <button className="primary wide" disabled={!ready || !!busy} onClick={make} data-testid="auto-make">
         {busy || "✨ Make my Reel"}</button>
+      <Applied editStyle={editStyle} />
       {log.length > 0 && (
         <div className="bake ok" data-testid="auto-log">
           {log.slice(-6).map((l, i) => <div key={i}>{l}</div>)}
@@ -192,5 +200,49 @@ export default function AutoReelPanel() {
         </div>
       )}
     </div>
+  );
+}
+
+/** What the Auto Reel added, with per-animation "try another" and "choose again from here". */
+function Applied({ editStyle }: { editStyle: string }) {
+  const ed = useEditor();
+  const items = ed.project.tracks.fx.items.filter((x) => x.auto === "auto_reel").sort((a, b) => a.start - b.start);
+  const label = (fx: string) => ed.catalog.fx.find((e) => e.fx === fx)?.label || fx;
+  const [busy, setBusy] = useState(false);
+  if (!items.length && !ed.project.captions.enabled) return null;
+  const again = async (start?: number, end?: number) => {
+    setBusy(true);
+    try {
+      const out = await ed.runOps([{ op: "replan_animations", args: { edit_style: editStyle, amount: "some", start, end } }], "Animations again");
+      ed.toast(out.slice(-1).join(" "), "ok");
+    } catch (e) { ed.toast((e as Error).message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Section title={`Applied animations (${items.length})`}>
+      <div className="applied" data-testid="applied">
+        {items.map((x) => (
+          <div className="ar" key={x.id}>
+            <button className="tc mono" onClick={() => { ed.setTime(x.start + 0.3); ed.select({ kind: "fx", id: x.id }); }}>
+              {x.start.toFixed(1)}s</button>
+            <span>{label(x.fx)}{x.text ? ` · ${x.text.split("|")[0].slice(0, 18)}` : ""}</span>
+            {(x.alts || []).length > 0 && <button className="icon" title="Try another animation here" onClick={() => ed.update((pp) => {
+              const it = pp.tracks.fx.items.find((y) => y.id === x.id)!;
+              const [next, ...rest] = it.alts || [];
+              if (!next) return;
+              it.alts = [...rest, { fx: it.fx, text: it.text, opts: it.opts }];
+              it.fx = next.fx; it.text = next.text || ""; it.opts = next.opts || {};
+            })}>↻</button>}
+            <button className="icon" title="Remove" onClick={() => ed.update((pp) => {
+              pp.tracks.fx.items = pp.tracks.fx.items.filter((y) => y.id !== x.id);
+            })}>✕</button>
+          </div>
+        ))}
+      </div>
+      <div className="btn-row">
+        <button disabled={busy} onClick={() => again()} data-testid="replan">↻ Choose all animations again</button>
+        <button disabled={busy} onClick={() => again(Math.max(0, ed.time - 0.5), ed.time + 12)}>↻ Only the next 12 s</button>
+      </div>
+      <Hint>Captions, cuts and sound stay as they are. Edit a caption word in the Captions tab; click an animation to change its text.</Hint>
+    </Section>
   );
 }

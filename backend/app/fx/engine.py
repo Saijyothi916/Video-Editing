@@ -2332,7 +2332,14 @@ def run(src, dst, plan, width=1080, stills=None, on_progress=None, crf=17, audio
                 c.m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0 if m is not None else np.zeros((H, W), np.float32)
                 fx_, fy_, fw_ = sm[min(i, len(sm) - 1)]; c.fx, c.fy, c.fw = fx_ * sc, fy_ * sc, max(fw_ * sc, W * 0.05)
                 for f in act:
-                    c.lt = t - f.start; EFFECTS[f.name][0](c, f)
+                    # generic options for every effect: speed (animation pace), opacity (0-1)
+                    sp = float(f.o.get('speed_x') or 1.0); op = f.o.get('opacity')
+                    c.lt = (t - f.start) * sp
+                    if op not in (None, '') and float(op) < 0.999:
+                        before = c.img.copy(); EFFECTS[f.name][0](c, f)
+                        c.img = before + (c.img - before) * clamp(float(op))
+                    else:
+                        EFFECTS[f.name][0](c, f)
                 frame = (np.clip(c.img, 0, 1) * 255 + 0.5).astype(np.uint8)
             if stills_i is not None:
                 out = dst if len(stills_i) == 1 else dst.replace('.png', f'_{t:.2f}.png')
@@ -2379,6 +2386,13 @@ def main():
     except ValueError as e:
         sys.exit(str(e))
     print('Done:', out)
+
+
+# educational explainer cards (SQL JOIN, ads structure, metrics): same pipeline, see edu.py
+try:
+    from . import edu  # noqa: E402,F401
+except ImportError:  # run as a stand-alone script
+    pass
 
 
 if __name__ == '__main__':

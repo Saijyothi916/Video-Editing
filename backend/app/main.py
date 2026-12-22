@@ -100,6 +100,8 @@ def catalog():
         "ops": describe_ops(),
         "fx": __import__("app.fx.catalog", fromlist=["catalog"]).catalog(),
         "animations": __import__("app.anims.render", fromlist=["catalog"]).catalog(),
+        "editStyles": {k: {kk: vv for kk, vv in v.items() if kk != "kinds"} for k, v in
+                       __import__("app.assistant.auto_reel", fromlist=["STYLES"]).STYLES.items()},
         "defaults": {"clip": schema.DEFAULT_CLIP, "overlay": schema.DEFAULT_OVERLAY_CLIP,
                      "audio": schema.DEFAULT_AUDIO_CLIP, "text": schema.DEFAULT_TEXT,
                      "stickers": schema.DEFAULT_STICKER, "effects": schema.DEFAULT_EFFECT, "fx": schema.DEFAULT_FX},

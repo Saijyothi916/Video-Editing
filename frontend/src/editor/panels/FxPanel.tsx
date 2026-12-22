@@ -8,9 +8,11 @@ export default function FxPanel() {
   const { catalog, update, time, select, project: p } = useEditor();
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"all" | "graphic" | "camera" | "look">("all");
+  const [cat, setCat] = useState("all");
+  const cats = useMemo(() => [...new Set(catalog.fx.map((e) => e.category || "More effects"))], [catalog.fx]);
   const list = useMemo(() => catalog.fx.filter((e) =>
-    (kind === "all" || e.kind === kind) &&
-    (!q || `${e.fx} ${e.label} ${e.desc}`.toLowerCase().includes(q.toLowerCase()))), [catalog.fx, q, kind]);
+    (kind === "all" || e.kind === kind) && (cat === "all" || (e.category || "More effects") === cat) &&
+    (!q || `${e.fx} ${e.label} ${e.desc}`.toLowerCase().includes(q.toLowerCase()))), [catalog.fx, q, kind, cat]);
 
   const add = (fx: string) => {
     const id = newId("x_");
@@ -24,7 +26,7 @@ export default function FxPanel() {
     <div>
       <h3>Effects library ({catalog.fx.filter((e) => e.kind !== "look").length})</h3>
       <Hint>
-        The 51 effects from claude-video-effects. They track your face and outline, so graphics can sit behind your head.
+        The 51 effects from claude-video-effects plus SQL and marketing explainer cards. They track your face and outline, so graphics can sit behind your head.
         Click to add one at the playhead (3 s); set its text and options on the right. Pause to see the exact frame:
         the first frame of an effect takes a few seconds to render, then it is cached.
       </Hint>
@@ -34,12 +36,18 @@ export default function FxPanel() {
           <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>{l}</button>
         ))}
       </div>
+      <label className="field"><span className="lbl">Category</span>
+        <select value={cat} onChange={(e) => setCat(e.target.value)} data-testid="fx-category">
+          <option value="all">All categories</option>
+          {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </label>
       {!p.tracks.main.clips.length && <div className="bake">Add a video to the timeline first.</div>}
       <div className="fx-grid">
         {list.map((e) => (
           <button key={e.fx} className="fx-card" onClick={() => add(e.fx)} title={e.desc} data-testid={`fx-${e.fx}`}
             disabled={!p.tracks.main.clips.length}>
-            <span className="kind">{e.kind === "camera" ? "camera / look" : e.kind === "look" ? "named look" : "graphic"}</span>
+            <span className="kind">{e.category || (e.kind === "camera" ? "camera / look" : e.kind === "look" ? "named look" : "graphic")}</span>
             <b>{e.label}</b>
             <small>{e.desc.length > 110 ? `${e.desc.slice(0, 108)}…` : e.desc}</small>
           </button>

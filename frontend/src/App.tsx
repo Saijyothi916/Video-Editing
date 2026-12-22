@@ -30,7 +30,7 @@ export default function App() {
   if (error) return <div className="fatal"><h2>Server offline</h2><p>{error}</p><p className="mono">./run.sh</p></div>;
   if (!catalog) return <div className="loading">Loading…</div>;
   if (route.page === "editor") return <EditorLoader key={route.pid} pid={route.pid} catalog={catalog} health={health} />;
-  return <Dashboard health={health} />;
+  return <Dashboard health={health} catalog={catalog} />;
 }
 
 function EditorLoader({ pid, catalog, health }: { pid: string; catalog: Catalog; health: Health | null }) {

@@ -36,6 +36,39 @@ SQL_TABLE = "id,name,department,salary\n1,Ravi,Sales,50000\n2,Anu,IT,70000\n3,Ki
 SQL_QUERY = "SELECT department, SUM(salary) AS total_salary\nFROM employees\nGROUP BY department;"
 
 
+# English lessons for the Auto Reel topic tests: a SQL JOIN lesson and a Meta Ads lesson.
+JOIN_SCRIPT = [
+    "Today we learn SQL joins in a very simple way.",
+    "We have an employees table and a departments table.",
+    "An inner join keeps only the rows that match on the department id.",
+    "So Ravi and Anu get their department names, and Kiran has no match.",
+    "Comment JOIN if you want the left join next.",
+]
+ADS_SCRIPT = [
+    "Let me show you how a Meta ad is built.",
+    "Every ad has three levels: the campaign, the ad set, and the ad.",
+    "In the campaign you choose the objective, for example leads.",
+    "In the ad set you choose the location. Hyderabad with a ten km radius is much smaller than all of India.",
+    "Then watch your CTR, the click through rate, and your ROAS, the return on ad spend.",
+]
+
+
+def _speech(lines, out, voice="en", rate="150", gap=0.5):
+    parts = []
+    for i, line in enumerate(lines):
+        p = out.with_name(f"{out.stem}_{i}.wav")
+        _run(["espeak-ng", "-v", voice, "-s", rate, "-w", str(p), line])
+        parts.append(p)
+    ins = sum((["-i", str(p)] for p in parts), [])
+    pads = "".join(f"[{i}:a]aresample=48000,apad=pad_dur={gap}[p{i}];" for i in range(len(parts)))
+    joined = "".join(f"[p{i}]" for i in range(len(parts)))
+    _run(["ffmpeg", "-y", "-v", "error", *ins, "-filter_complex",
+          f"{pads}{joined}concat=n={len(parts)}:v=0:a=1[a]", "-map", "[a]", str(out)])
+    for p in parts:
+        p.unlink(missing_ok=True)
+    return out
+
+
 def _run(args):
     subprocess.run(args, check=True, capture_output=True)
 
@@ -101,7 +134,13 @@ def build(force: bool = False) -> dict:
         _run(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-i", str(talk), "-i", str(OUT / "sqlspeech.wav"),
               "-map", "0:v", "-map", "1:a", "-shortest", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
               "-c:a", "aac", "-b:a", "160k", str(sql)])
-    return {"talk": talk, "music": music, "green": green, "speech": OUT / "speech.wav", "sql": sql}
+    lessons = {}
+    for key, lines in (("joinspeech", JOIN_SCRIPT), ("adsspeech", ADS_SCRIPT)):
+        f = OUT / f"{key}.wav"
+        if force or not f.is_file():
+            _speech(lines, f)
+        lessons[key] = f
+    return {"talk": talk, "music": music, "green": green, "speech": OUT / "speech.wav", "sql": sql, **lessons}
 
 
 if __name__ == "__main__":

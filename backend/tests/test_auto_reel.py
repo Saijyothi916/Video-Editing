@@ -109,3 +109,131 @@ def test_needs_a_video():
     p = storage.create_project("empty", "9:16")
     with pytest.raises(ValueError, match="video"):
         jobs.run_inline(run_ops, p["id"], storage.full_project(p["id"]), [{"op": "auto_reel"}])
+
+
+# ---------------------------------------------------------------- topics, styles, music (TEST 2–5)
+
+from app.assistant.auto_reel import STYLES, topic_candidates  # noqa: E402
+from app.audio.music import MOODS, make_bed  # noqa: E402
+from app.captions.fonts import is_telugu  # noqa: E402
+from app.fx import catalog as fxcat, engine as fxengine  # noqa: E402
+from app.fx.edu import EDU, join_rows  # noqa: E402
+
+
+def test_topics_become_explainer_cards():
+    w = words("today an inner join of employees and departments then a left join . every campaign has an ad set "
+              "and an ad . choose the objective leads . location hyderabad with a 15 km radius . "
+              "check the ctr and your roas and cpc and the funnel", step=0.4)
+    cands = topic_candidates(w, w[-1]["end"] + 1)
+    c = {x[3]["fx"]: x[3] for x in cands}
+    assert [x[3]["opts"]["type"] for x in cands if x[3]["fx"] == "sql-join"] == ["inner", "left"]
+    assert {"ads-structure", "ads-objective", "ads-location", "ctr-funnel", "roas", "metric-card", "ads-funnel"} <= set(c)
+    assert c["ads-objective"]["opts"]["selected"] == "Leads"
+    assert c["ads-location"]["opts"] == {"level": "city", "radius": "15"}
+    picked = plan_animations(w, w[-1]["end"] + 1, "lots")
+    assert picked and all("alts" in f for f in picked)
+    assert any(f["fx"] == "sql-join" for f in picked)
+
+
+def test_join_logic_matches_sql():
+    a = (["id", "name", "dept_id"], [["1", "Ravi", "10"], ["2", "Anu", "20"], ["3", "Kiran", "30"]])
+    b = (["dept_id", "dept"], [["10", "Sales"], ["20", "IT"], ["40", "HR"]])
+    _, inner, _ = join_rows(a, b, "dept_id", "inner")
+    _, left, _ = join_rows(a, b, "dept_id", "left")
+    _, full, _ = join_rows(a, b, "dept_id", "full")
+    assert [r[1] for r in inner] == ["Ravi", "Anu"]
+    assert left[-1] == ["3", "Kiran", "30", "NULL"]
+    assert len(full) == 4 and full[-1][-1] == "HR"
+
+
+def test_every_new_card_is_in_the_categorised_library():
+    cat = {e["fx"]: e for e in fxcat.catalog()}
+    for name in EDU:
+        assert name in fxengine.EFFECTS and name in cat and cat[name]["category"] != "More effects"
+    assert all("opacity" in e["options"] and "speed_x" in e["options"] for e in cat.values())
+    assert len(STYLES) == 10
+
+
+def test_music_bed_every_mood(tmp_path):
+    for mood in MOODS:
+        f = make_bed(str(tmp_path / f"{mood}.wav"), 6, mood)
+        x = np.frombuffer(open(f, "rb").read()[44:], np.int16)
+        assert len(x) > 44100 * 2 * 5 and 3000 < np.abs(x).max() <= 32767
+
+
+def test_explainer_cards_render(media, tmp_path):  # TEST 5 for the new cards (test_fx covers the 51)
+    src = tmp_path / "v.mp4"
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(media["talk"]), "-t", "4", "-vf",
+                    "crop=405:720:740:0,scale=540:960", str(src)], check=True)
+    for name in EDU:
+        out = tmp_path / f"{name}.png"
+        fxengine.run(str(src), str(out), [{"fx": name, "start": 0.0, "end": 3.5}], 540, stills=["2.8"])
+        im = np.asarray(Image.open(out).convert("RGB")).astype(int)
+        fxengine.run(str(src), str(tmp_path / "none.png"), [{"fx": "moody", "start": 9, "end": 9.5}], 540, stills=["2.8"])
+        base = np.asarray(Image.open(tmp_path / "none.png").convert("RGB")).astype(int)
+        assert np.abs(im - base).mean() > 4, name
+
+
+def _lesson(media, name, wav, **args):
+    from app.media.ingest import ingest
+    p = storage.create_project(name, "9:16")
+    pid = p["id"]
+    for key, src in (("v", media["talk"]), ("a", wav)):
+        aid = f"m_{key}"
+        d = storage.media_dir(pid, aid)
+        dst = d / f"source{src.suffix}"
+        shutil.copy(src, dst)
+        storage.update_asset(pid, aid, id=aid, name=src.name, path=str(dst))
+        jobs.run_inline(ingest, pid, aid, str(dst))
+    r = jobs.run_inline(run_ops, pid, storage.full_project(pid), [{"op": "auto_reel", "args": {
+        "video": "m_v", "audio": "m_a", **args}}])
+    return r["project"], r["log"]
+
+
+def test_sql_lesson_gets_the_join_animation(media):  # TEST 2
+    p, log = _lesson(media, "sql lesson", media["joinspeech"], edit_style="sql")
+    fx = [x for x in p["tracks"]["fx"]["items"] if x.get("auto") == "auto_reel"]
+    assert any(x["fx"] == "sql-join" and x["opts"]["type"] == "inner" for x in fx), log
+    assert p["captions"]["style"]["preset"] == "sqlreel"
+    assert not [e for e in p["tracks"]["effects"]["items"] if e.get("type") == "zoomIn" and e.get("auto")], "no zooms"
+    music = [c for c in p["tracks"]["audio"]["clips"] if c.get("role") == "music"]
+    assert music and music[0]["duck"] and music[0]["volume"] <= 0.15
+
+
+def test_meta_ads_lesson_gets_structure_objective_location(media):  # TEST 3
+    p, log = _lesson(media, "ads lesson", media["adsspeech"], edit_style="meta-ads", amount="lots")
+    fx = {x["fx"]: x for x in p["tracks"]["fx"]["items"] if x.get("auto") == "auto_reel"}
+    assert {"ads-structure", "ads-objective", "ads-location"} <= set(fx), log
+    assert fx["ads-objective"]["opts"]["selected"] == "Leads"
+    assert fx["ads-location"]["opts"]["level"] == "city"
+    x = fx["ads-location"]
+    p["assets"] = storage.load_assets(p["id"])
+    t = x["start"] + x["duration"] * 0.8
+    on = np.asarray(Image.open(io.BytesIO(ex.render_frame(p["id"], p, t, 360))).convert("RGB")).astype(int)
+    q = {**p, "tracks": {**p["tracks"], "fx": {**p["tracks"]["fx"], "items": []}}}
+    off = np.asarray(Image.open(io.BytesIO(ex.render_frame(p["id"], q, t, 360))).convert("RGB")).astype(int)
+    assert np.abs(on - off).mean() > 3
+
+
+def test_telugu_subtitles_stay_in_telugu_script(media):  # TEST 4
+    from app.media.ingest import ingest
+    p = storage.create_project("telugu", "9:16")
+    pid = p["id"]
+    d = storage.media_dir(pid, "m_te")
+    shutil.copy(media["sql"], d / "source.mp4")
+    storage.update_asset(pid, "m_te", id="m_te", name="sqltalk.mp4", path=str(d / "source.mp4"))
+    jobs.run_inline(ingest, pid, "m_te", str(d / "source.mp4"))
+    # the small test model cannot read espeak Telugu, so the exact-wording path is tested: your script in Telugu
+    # script, timed to the speech (with STUDIO_WHISPER_MODEL=medium the speech itself is transcribed in Telugu)
+    from tests.fixtures import SQL_SCRIPT
+    r = jobs.run_inline(run_ops, pid, storage.full_project(pid), [{"op": "auto_reel", "args": {
+        "video": "m_te", "language": "te", "edit_style": "sql", "cut_pauses": False, "script": "\n".join(SQL_SCRIPT)}}])
+    p = r["project"]
+    ws = map_words(p)
+    te = [w for w in ws if is_telugu(w["text"])]
+    assert len(te) >= len(ws) * 0.4, [w["text"] for w in ws][:20]   # Telugu script, not Roman Telugu
+    assert all(w["end"] > w["start"] for w in ws) and ws == sorted(ws, key=lambda w: w["start"])
+    assert ws[-1]["end"] <= total_duration(p) + 0.05
+    assert "".join(w["text"] for w in ws).replace(" ", "") in "".join(SQL_SCRIPT).replace(" ", "").replace(",", "").replace(".", "") or \
+        all(any(w["text"].strip(",.?") in ln for ln in SQL_SCRIPT) for w in ws)   # your exact words, nothing invented

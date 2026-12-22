@@ -23,7 +23,8 @@ from ..fx import engine
 from .timeline import slice_project, total_duration
 
 PAD = 0.4
-ENGINE_VERSION = hashlib.sha1(Path(engine.__file__).read_bytes() + Path(__file__).read_bytes()).hexdigest()[:10]
+ENGINE_VERSION = hashlib.sha1(Path(engine.__file__).read_bytes() + (Path(engine.__file__).parent / "edu.py").read_bytes()
+                              + Path(__file__).read_bytes()).hexdigest()[:10]
 
 
 def items(project: dict) -> list[dict]:

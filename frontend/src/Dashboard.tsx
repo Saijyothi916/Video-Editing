@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { ProjectSummary } from "./api";
-import type { Health } from "./types";
+import QuickEdit from "./QuickEdit";
+import type { Catalog, Health } from "./types";
 
 const ASPECTS: [string, string, string][] = [
   ["9:16", "Reel / Short", "1080×1920"],
@@ -10,7 +11,7 @@ const ASPECTS: [string, string, string][] = [
   ["4:5", "Portrait post", "1080×1350"],
 ];
 
-export default function Dashboard({ health }: { health: Health | null }) {
+export default function Dashboard({ health, catalog }: { health: Health | null; catalog: Catalog }) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [name, setName] = useState("");
   const [aspect, setAspect] = useState("9:16");
@@ -45,8 +46,10 @@ export default function Dashboard({ health }: { health: Health | null }) {
         </div>
       </header>
 
+      <QuickEdit catalog={catalog} />
+
       <section className="new-project">
-        <h1>Create a new video</h1>
+        <h2>Advanced: start an empty project</h2>
         <div className="new-row">
           <input placeholder="Project name" value={name} onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && create()} data-testid="new-name" />

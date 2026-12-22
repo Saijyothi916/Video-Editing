@@ -532,7 +532,56 @@ CAMERA = {"locked-on", "lean-in", "spotlight", "moody", "swipe", "rabbit-hole", 
           "dot-reveal", "pause-point", "uninstall", "reel-frame", "split-headline", "red-collage", "timeline"}
 
 
+COMMON = {"x": "0–1, card centre across (default: below your chin)", "y": "0–1, card centre down", "size": "scale, default 1",
+          "accent": "hex colour"}
+EDU = [
+ {"fx": "sql-join", "label": "SQL JOIN", "desc": "Two tables slide in, the matching keys light up and join, the result builds under the query",
+  "options": {"a": "table A: header;row;row (comma-separated cells)", "b": "table B, same format", "on": "join column",
+              "type": "inner, left, right or full", "a_name": "", "b_name": "", "query": "your SQL (default: written for you)", **COMMON}},
+ {"fx": "ads-structure", "label": "Campaign → Ad set → Ad", "desc": "The three levels of an ad light up in turn with what you set at each one",
+  "options": {"focus": "campaign, adset or ad", "title": "", **COMMON}},
+ {"fx": "ads-objective", "label": "Campaign objective", "desc": "Awareness, Traffic, Engagement, Leads, Sales: the pointer picks the one you name",
+  "options": {"selected": "Awareness, Traffic, Engagement, Leads or Sales", "title": "", **COMMON}},
+ {"fx": "ads-location", "label": "Location targeting", "desc": "Country, then state, then city with a radius; the audience bar shrinks as you narrow",
+  "options": {"level": "country, state or city", "country": "default India", "state": "default Telangana", "city": "default Hyderabad",
+              "radius": "km around the city", "note": "", **COMMON}},
+ {"fx": "ctr-funnel", "label": "CTR: impressions to clicks", "desc": "100 dots for the people who saw the ad, the clicked ones light up, then the CTR",
+  "options": {"impressions": "default 1000", "clicks": "default 25", **COMMON}},
+ {"fx": "roas", "label": "ROAS: spend vs revenue", "desc": "Spend and revenue bars grow, then ROAS = revenue ÷ spend",
+  "options": {"spend": "default 5000", "revenue": "default 20000", "currency": "default ₹", **COMMON}},
+ {"fx": "metric-card", "label": "Metric formula (CPM, CPC, CTR, CVR, CPL, ROAS)", "desc": "A formula card with your numbers counting in",
+  "options": {"metric": "cpm, cpc, ctr, cvr, cpl or roas", "spend": "", "impressions": "", "clicks": "", "conversions": "or leads",
+              "revenue": "", "currency": "default ₹", **COMMON}},
+ {"fx": "ads-funnel", "label": "Ad funnel", "desc": "Awareness → Consideration → Conversion builds stage by stage",
+  "options": {"text": "stage::detail|stage::detail", "title": "", **COMMON}},
+]
+EFFECTS += EDU
+
+# the library, organised for the editor (an effect can sit in one category)
+CATEGORIES = {
+    "Animated text": ["backdrop-word", "spotlight", "pastel-word", "led-sign", "huge-strike", "crayon-write", "tape-label", "match-cut"],
+    "3D and floating": ["orbit", "carousel-spin", "lineup", "fan-build", "noise", "phone-fan"],
+    "Paper-cut and doodles": ["scribble", "the-bill", "cover-star", "red-collage"],
+    "Glassmorphism": ["glass-widgets", "liquid-glass-graph", "messages", "apple-toggles"],
+    "UI and dashboards": ["checklist", "todo", "check-pills", "timeline", "wave-trim", "select-resize", "uninstall"],
+    "Profile and social": ["comment-box", "tap", "reel-frame", "place-in-grid", "profile-wall", "headline-wall", "tier-list"],
+    "Camera moves": ["lean-in", "slow-push", "locked-on", "over-the-shoulder-zoom", "rabbit-hole", "pause-point"],
+    "Headlines and overlays": ["split-headline", "headline-box", "broll-split", "reject-stamp", "countdown-flip", "shortcut-rain"],
+    "Looks and transitions": ["moody", "swipe", "dot-reveal"],
+    "SQL explainers": ["sql-join"],
+    "Marketing and ads": ["ads-structure", "ads-objective", "ads-location", "ads-funnel"],
+    "Data visualisation": ["ctr-funnel", "roas", "metric-card"],
+}
+GENERIC = {"opacity": "0–1, default 1", "speed_x": "animation speed, default 1"}
+
+
+def category(fx: str) -> str:
+    return next((k for k, v in CATEGORIES.items() if fx in v), "More effects")
+
+
 def catalog() -> list[dict]:
-    out = [dict(e, kind="camera" if e["fx"] in CAMERA else "graphic") for e in EFFECTS]
-    out += [dict(lk, fx=f"{lk['base']}:{lk['look']}" if lk["fx"] == lk["base"] else lk["fx"], kind="look") for lk in LOOKS]
+    out = [dict(e, kind="camera" if e["fx"] in CAMERA else "graphic", category=category(e["fx"]),
+                options={**e["options"], **GENERIC}) for e in EFFECTS]
+    out += [dict(lk, fx=f"{lk['base']}:{lk['look']}" if lk["fx"] == lk["base"] else lk["fx"], kind="look",
+                 category="Looks and transitions", options={**lk["options"], **GENERIC}) for lk in LOOKS]
     return out

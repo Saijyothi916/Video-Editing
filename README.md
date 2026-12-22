@@ -57,6 +57,39 @@ docker run -d -p 8000:8000 -e STUDIO_PASSWORD=choose-a-password -v reel-data:/da
 "Local" means it runs on your machine and needs no account or network. Models are downloaded
 once on first use.
 
+### Home screen: EDIT MY VIDEO (one click)
+
+Upload video (one or more clips) → optional separate voice-over → **editing style** → language → output format →
+**✨ EDIT MY VIDEO**. The server runs the Auto Reel pipeline (below) and opens the editor with the result; the
+**Auto Reel** tab then lists every applied animation with **↻ try another** (per animation) and **choose again**
+(all, or only the next 12 s). Advanced users start an empty project instead.
+
+Editing styles (`assistant/auto_reel.py` `STYLES`): professional educational reel, SQL tutorial, digital marketing
+explainer, Meta Ads tutorial, personal branding, business promo, storytelling, dashboard walkthrough, podcast,
+AI explainer. Each sets the caption look, how many animations, zooms (off for educational styles, so the face
+stays steady) and an original background-music mood at a low, ducked level.
+
+**Explainer cards** (`fx/edu.py`, same render pipeline as the 51 effects, on the FX track, editable):
+`sql-join` (two tables, matching keys light up and link, the result builds under the query; inner / left /
+right / full, your own CSV tables), `ads-structure` (Campaign → Ad set → Ad), `ads-objective` (Awareness,
+Traffic, Engagement, Leads, Sales), `ads-location` (country → state → city + radius, the audience bar shrinks),
+`ctr-funnel`, `roas`, `metric-card` (CPM, CPC, CTR, conversion rate, CPL, ROAS formulas with your numbers) and
+`ads-funnel`. The auto-editor inserts them when you talk about the topic (also English terms inside Telugu
+speech, via the English-mode timing transcript). They are generic illustrations: no Meta logo or interface copy,
+and nothing is ever published or spent.
+
+**Music**: `audio/music.py` synthesises an original bed (calm, upbeat, corporate, cinematic, warm), ported from
+the Meta Ads reel's underscore; it is royalty-free by construction and ducked under the voice.
+
+**Effect controls**: every effect has opacity and speed; explainer cards also take x, y, size and accent colour.
+The FX library is grouped into categories (animated text, 3D and floating, glassmorphism, UI and dashboards,
+camera moves, SQL explainers, marketing and ads, data visualisation, …).
+
+What is **not** included: generation with Gemini / OpenAI image or video APIs (not verifiable from the build
+environment and paid per call; the local cards cover the SQL and marketing examples for free), PDF and reference-
+video inputs, and Remotion (the app's Pillow + FFmpeg engine already renders these cards; adding Remotion would add
+a second browser-based renderer).
+
 ### 0. Auto Reel (the first tab): video in, Reel out
 
 1. Choose your **video**. Optional: a **separate voice recording** (file, or **🎙 Record my voice now** in the

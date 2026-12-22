@@ -335,7 +335,8 @@ function FxProps({ x }: { x: FxItem }) {
   const { catalog } = useEditor();
   const set = useItemUpdate<FxItem>("fx", x.id);
   const info = catalog.fx.find((e) => e.fx === x.fx);
-  const opts = Object.entries(info?.options || {}).filter(([k]) => k !== "text");
+  const opts = Object.entries(info?.options || {}).filter(([k]) => !["text", "opacity", "speed_x"].includes(k));
+  const alts = x.alts || [];
   return (
     <>
       <h3>Effect</h3>
@@ -346,6 +347,18 @@ function FxProps({ x }: { x: FxItem }) {
         <Num label="Start" value={x.start} min={0} step={0.05} suffix="s" onChange={(v) => set((q) => { q.start = v; })} />
         <Num label="Duration" value={x.duration} min={0.3} step={0.1} suffix="s" onChange={(v) => set((q) => { q.duration = v; })} />
         <Hint>Short windows look best: 1.5–4 s.</Hint>
+        <Slider label="Opacity" value={x.opts.opacity ? +x.opts.opacity : 1} min={0.1} max={1} step={0.05}
+          onChange={(v) => set((q) => { q.opts = { ...q.opts, opacity: v >= 0.999 ? "" : String(v) }; }, "op")} fmt={(v) => `${Math.round(v * 100)}%`} />
+        <Slider label="Speed" value={x.opts.speed_x ? +x.opts.speed_x : 1} min={0.5} max={2} step={0.05}
+          onChange={(v) => set((q) => { q.opts = { ...q.opts, speed_x: Math.abs(v - 1) < 0.01 ? "" : String(v) }; }, "sp")} fmt={(v) => `${v.toFixed(2)}×`} />
+        {alts.length > 0 && (
+          <button data-testid="fx-regenerate" onClick={() => set((q) => {
+            const [next, ...rest] = q.alts || [];
+            if (!next) return;
+            q.alts = [...rest, { fx: q.fx, text: q.text, opts: q.opts }];
+            q.fx = next.fx; q.text = next.text || ""; q.opts = next.opts || {};
+          })}>↻ Try another animation here</button>
+        )}
       </Section>
       <Section title="Text & options">
         {(info?.options && "text" in info.options) || !info ? (

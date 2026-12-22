@@ -25,7 +25,7 @@ from app.schema import make_item
 def test_catalog_lists_all_51_effects_and_looks():
     c = catalog()
     plain = [e for e in c if e["kind"] != "look"]
-    assert len(plain) == 51 and len(engine.EFFECTS) == 51
+    assert len(plain) == 59 and len(engine.EFFECTS) == 59  # 51 from the repo + 8 explainer cards
     assert {e["fx"] for e in plain} == set(engine.EFFECTS)
     assert {e["fx"] for e in c if e["kind"] == "look"} == {"glitter-spotlight", "cover-star:editorial", "liquid-glass-graph:bento"}
     for e in c:

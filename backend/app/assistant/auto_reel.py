@@ -70,6 +70,30 @@ def mux_voiceover(ctx: Ctx, video: dict, audio: dict) -> dict:
     return ingest(_J(), ctx.pid, aid, str(out))
 
 
+def concat_videos(ctx: Ctx, vs: list[dict]) -> dict:
+    """Several clips joined in order (picture only, at the first clip's size), for laying one voice over them."""
+    from ..media.ingest import ingest
+    aid = uid("m_")
+    d = storage.media_dir(ctx.pid, aid)
+    out = d / "source.mp4"
+    w = int(vs[0].get("width") or 1080) // 2 * 2
+    h = int(vs[0].get("height") or 1920) // 2 * 2
+    args, chains = [], []
+    for k, v in enumerate(vs):
+        args += ["-i", v["path"]]
+        chains.append(f"[{k}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,"
+                      f"setsar=1,fps=30,format=yuv420p[v{k}]")
+    graph = ";".join(chains) + ";" + "".join(f"[v{k}]" for k in range(len(vs))) + f"concat=n={len(vs)}:v=1:a=0[v]"
+    ffutil.run(args + ["-filter_complex", graph, "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out)])
+    storage.update_asset(ctx.pid, aid, id=aid, name=" + ".join(v.get("name", "clip") for v in vs), path=str(out),
+                         status="queued", ready=False, added=time.time())
+
+    class _J:
+        def update(self, f, msg=None):
+            ctx.progress(0.03, msg)
+    return ingest(_J(), ctx.pid, aid, str(out))
+
+
 # ---------------------------------------------------------------- choosing animations
 
 def _phrase_after(words: list[dict], i: int, n: int = 5) -> str:
@@ -102,12 +126,67 @@ def _number_at(words: list[dict], i: int) -> str | None:
     return num + suf
 
 
-def plan_animations(words: list[dict], total: float, amount: str = "some") -> list[dict]:
-    """add_fx arguments for the effects that suit what is said, in timeline seconds."""
+OBJECTIVE_NAMES = {"awareness": "Awareness", "traffic": "Traffic", "engagement": "Engagement", "leads": "Leads",
+                   "lead": "Leads", "sales": "Sales", "conversions": "Sales"}
+JOIN_KINDS = {"inner": "inner", "left": "left", "right": "right", "full": "full", "outer": "full"}
+METRIC_WORDS = {"cpm": "cpm", "cpc": "cpc", "cpl": "cpl", "cvr": "cvr"}
+
+
+def topic_candidates(words: list[dict], total: float, kinds: set[str] | None = None) -> list[tuple]:
+    """SQL and marketing explainer cards for the topics you talk about (English terms, also inside Telugu speech)."""
+    lw = [_n(w["text"]) for w in words]
+    out: list[tuple] = []
+    seen: set[str] = set()
+
+    def add(key, i, dur, args, score=12.0):
+        if key in seen or (kinds is not None and args["fx"] not in kinds):
+            return
+        seen.add(key)
+        out.append((score, words[i]["start"] - 0.3, min(dur, max(1.5, total - words[i]["start"])), args))
+
+    text = " ".join(lw)
+    for i, t in enumerate(lw):
+        nxt = " ".join(lw[i:i + 4])
+        if t in ("join", "joins", "joined") or t.endswith("join"):
+            prev = lw[i - 1] if i else ""
+            kind = JOIN_KINDS.get(prev, JOIN_KINDS.get(lw[i - 2] if i > 1 else "", "inner"))
+            add(f"join-{kind}", max(0, i - 1), 7.0, {"fx": "sql-join", "opts": {"type": kind}})
+        if t in ("campaign", "campaigns") and ("ad set" in text or "adset" in text or "ad sets" in text or "three levels" in text
+                                               or any(x in ("set", "sets") for x in lw[i + 1:i + 6])):
+            add("structure", i, 6.0, {"fx": "ads-structure"})
+        if t in ("objective", "objectives", "goal") or (t in OBJECTIVE_NAMES and "objective" in text):
+            sel = next((OBJECTIVE_NAMES[x] for x in lw[i:i + 14] if x in OBJECTIVE_NAMES), None) or \
+                next((OBJECTIVE_NAMES[x] for x in lw if x in OBJECTIVE_NAMES), "Leads")
+            add("objective", i, 5.5, {"fx": "ads-objective", "opts": {"selected": sel}})
+        if t in ("location", "locations", "radius", "hyderabad", "telangana") or (t == "targeting" and "location" in nxt):
+            near = lw[max(0, i - 15):i + 25]
+            level = "city" if ("hyderabad" in near or "radius" in near or "km" in near or "city" in near) else \
+                "state" if ("telangana" in near or "state" in near) else "country"
+            km = next((re.sub(r"\D", "", lw[j]) for j in range(max(0, i - 15), min(len(lw), i + 25))
+                       if re.fullmatch(r"\d+", lw[j]) and j + 1 < len(lw) and lw[j + 1] in ("km", "kilometers", "kilometres", "kms")), None)
+            opts = {"level": level, **({"radius": km} if km else {})}
+            add("location", i, 6.5, {"fx": "ads-location", "opts": opts})
+        if t == "ctr" or nxt.startswith(("click through", "clickthrough", "click-through")):
+            add("ctr", i, 5.5, {"fx": "ctr-funnel"})
+        if t == "roas" or (t == "return" and i + 1 < len(lw) and lw[i + 1] == "on" and "spend" in lw[i + 2:i + 5]):
+            add("roas", i, 5.5, {"fx": "roas"})
+        if t in METRIC_WORDS:
+            add(f"metric-{t}", i, 4.5, {"fx": "metric-card", "opts": {"metric": METRIC_WORDS[t]}}, 11.0)
+        if nxt.startswith("conversion rate"):
+            add("metric-cvr", i, 4.5, {"fx": "metric-card", "opts": {"metric": "cvr"}}, 11.0)
+        if t == "funnel":
+            add("funnel", i, 5.5, {"fx": "ads-funnel"})
+    return out
+
+
+def plan_animations(words: list[dict], total: float, amount: str = "some", topic_words: list[dict] | None = None,
+                    kinds: set[str] | None = None) -> list[dict]:
+    """add_fx arguments for the effects that suit what is said, in timeline seconds. Each pick carries
+    `alts`: other animations that fit the same moment ("Try another animation")."""
     gap = AMOUNTS.get(amount, AMOUNTS["some"])
     if gap is None or not words or total < 3:
         return []
-    cands: list[tuple[float, float, float, dict]] = []   # (score, start, duration, add_fx args)
+    cands: list[tuple[float, float, float, dict]] = topic_candidates(topic_words or words, total, kinds)
     lw = [_n(w["text"]) for w in words]
     end_zone = total * 0.6
 
@@ -151,38 +230,116 @@ def plan_animations(words: list[dict], total: float, amount: str = "some") -> li
         score = 5.0 if w["start"] < 4 else 3.0   # the hook gets one first
         cands.append((score, w["start"] - 0.15, 2.4 if fx != "lean-in" else 1.6, args))
 
+    if kinds is not None:
+        cands = [c for c in cands if c[3]["fx"] in kinds]
     # greedy: best first, no overlap, at least `gap` seconds apart, inside the video
     chosen: list[tuple[float, float, dict]] = []
+    topic_ix: set[int] = set()
     for score, s, d, args in sorted(cands, key=lambda c: (-c[0], c[1])):
         s = max(0.3, s)
         d = min(d, total - s - 0.3)
         if d < 1.0:
             continue
+        if score >= 11:
+            # explainer cards hand over to each other: an earlier card ends just before this one starts
+            clash = [k for k, (a, dd, _) in enumerate(chosen) if s < a + dd and a < s + d]
+            if all(k in topic_ix and s - chosen[k][0] >= 3.0 for k in clash):
+                for k in clash:
+                    a, dd, x = chosen[k]
+                    chosen[k] = (a, round(s - 0.2 - a, 2), x)
+                topic_ix.add(len(chosen))
+                chosen.append((s, d, args))
+                continue
         if any(s < e + max(0.4, gap * 0.3) and s + d + max(0.4, gap * 0.3) > a for a, e, _ in
                [(a, a + dd, x) for a, dd, x in chosen]):
             continue
         if any(abs(s - a) < gap for a, _, _ in chosen):
             continue
         chosen.append((s, d, args))
-    return [{**args, "start": round(s, 2), "duration": round(d, 2)} for s, d, args in sorted(chosen, key=lambda c: c[0])]
+    out = []
+    word = next((w["text"].strip(",.!?;:").upper()[:12] for w in words if w.get("hl")), "")
+    for s, d, args in sorted(chosen, key=lambda c: c[0]):
+        near = [c[3] for c in cands if c[3] is not args and abs(c[1] - s) < 3.0 and c[3]["fx"] != args["fx"]]
+        kw = next((w["text"].strip(",.!?;:").upper()[:12] for w in words if w.get("hl") and abs(w["start"] - s) < 4), word)
+        generic = [{"fx": "backdrop-word", "text": kw}, {"fx": "spotlight", "text": kw}, {"fx": "lean-in"}] if kw else [{"fx": "lean-in"}]
+        alts, names = [], {args["fx"]}
+        for a in near + generic:
+            if a["fx"] not in names:
+                names.add(a["fx"])
+                alts.append({k: v for k, v in a.items() if k in ("fx", "text", "opts")})
+        out.append({**args, "start": round(s, 2), "duration": round(d, 2), "alts": alts[:4]})
+    return out
 
 
 # ---------------------------------------------------------------- the op
 
-@op("auto_reel", "Auto Reel: video (+ optional separate voice audio, script, instruction) → 9:16 Reel with "
-    "captions, natural enhance, Reel voice, and animations chosen from what you say.",
-    {"video": "video asset id (default: the first clip on the timeline)", "audio": "voice recording asset id (optional)",
-     "script": "your script for exact captions (optional)", "prompt": "what you want, in plain words (optional)",
-     "style": "caption style or 'auto'", "language": "auto, en or te", "amount": "animations: none, few, some, lots",
+# Ready-made editing styles: caption look, how many animations, zooms, music mood and level.
+# Educational styles keep zooms off (the face stays steady) and add explainer cards for the topic.
+STYLES = {
+    "educational": {"label": "Professional educational reel", "caption": "clean-box", "amount": "some", "zooms": False, "music": "calm", "volume": 0.12},
+    "sql": {"label": "SQL tutorial", "caption": "sqlreel", "amount": "some", "zooms": False, "music": "calm", "volume": 0.1,
+            "kinds": {"sql-join", "todo", "backdrop-word", "spotlight", "liquid-glass-graph", "reject-stamp", "tap", "comment-box", "select-resize"}},
+    "marketing": {"label": "Digital marketing explainer", "caption": "pill", "amount": "some", "zooms": False, "music": "upbeat", "volume": 0.12},
+    "meta-ads": {"label": "Meta Ads tutorial", "caption": "clean-box", "amount": "some", "zooms": False, "music": "corporate", "volume": 0.11},
+    "personal": {"label": "Personal branding", "caption": "elegant", "amount": "few", "zooms": False, "music": "warm", "volume": 0.14},
+    "business": {"label": "Business promotional reel", "caption": "hype", "amount": "lots", "zooms": True, "music": "upbeat", "volume": 0.18},
+    "story": {"label": "Instagram storytelling reel", "caption": "minimal", "amount": "few", "zooms": False, "music": "cinematic", "volume": 0.14},
+    "dashboard": {"label": "Dashboard walkthrough", "caption": "subtitle", "amount": "few", "zooms": False, "music": "corporate", "volume": 0.1},
+    "podcast": {"label": "Podcast-style video", "caption": "subtitle", "amount": "none", "zooms": False, "music": None, "volume": 0.0},
+    "ai-explainer": {"label": "AI-generated explainer video", "caption": "neon", "amount": "some", "zooms": True, "music": "upbeat", "volume": 0.13},
+}
+FORMATS = {"9:16": "9:16", "reel": "9:16", "shorts": "9:16", "16:9": "16:9", "youtube": "16:9", "1:1": "1:1", "4:5": "4:5"}
+
+
+def add_music(ctx: Ctx, p: dict, mood: str, volume: float) -> dict:
+    """Original background music (audio/music.py) for the whole Reel, ducked under the voice."""
+    from ..audio.music import make_bed
+    from ..media.ingest import ingest
+    total = total_duration(p)
+    aid = uid("m_")
+    d = storage.media_dir(ctx.pid, aid)
+    path = d / "source.wav"
+    make_bed(str(path), total + 0.5, mood)
+    storage.update_asset(ctx.pid, aid, id=aid, name=f"Music ({mood}).wav", path=str(path), status="queued", ready=False,
+                         added=time.time(), generated="music")
+
+    class _J:
+        def update(self, f, msg=None):
+            ctx.progress(0.5, msg)
+    a = ingest(_J(), ctx.pid, aid, str(path))
+    from ..schema import DEFAULT_AUDIO_CLIP, _merge_item
+    clip = _merge_item(DEFAULT_AUDIO_CLIP, {"assetId": a["id"], "in": 0.0, "out": float(a.get("duration") or total), "start": 0.0,
+                                           "volume": float(volume), "duck": True, "role": "music", "fadeIn": 1.0,
+                                           "fadeOut": 1.5}, "a_")
+    clip["auto"] = "auto_reel"
+    p["tracks"]["audio"]["clips"] = [c for c in p["tracks"]["audio"]["clips"] if c.get("auto") != "auto_reel"] + [clip]
+    p["audio"]["duckAmount"] = 0.7
+    p["assets"] = storage.load_assets(ctx.pid)
+    ctx.log.append(f"Background music: original {mood} track at {round(volume * 100)}%, lowered under your voice")
+    return p
+
+
+@op("auto_reel", "Auto Reel: video(s) (+ optional separate voice audio, script, instruction) → Reel with captions, natural "
+    "enhance, Reel voice, music, and animations chosen from what you say (SQL and marketing explainer cards included).",
+    {"video": "video asset id (default: the first clip on the timeline)", "videos": "several video asset ids, in order",
+     "audio": "voice recording asset id (optional)", "script": "your script for exact captions (optional)",
+     "prompt": "what you want, in plain words (optional)", "edit_style": f"one of {list(STYLES)}",
+     "style": "caption style or 'auto'", "language": "auto, en or te", "amount": "animations: none, few, some, lots or 'auto'",
+     "format": "9:16, 16:9, 1:1 or 4:5", "music": "auto, none, or a mood: calm, upbeat, corporate, cinematic, warm",
      "cut_pauses": "remove long pauses (default true)"})
 def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = None, script: str | None = None,
-              prompt: str | None = None, style: str = "auto", language: str = "auto", amount: str = "some",
-              cut_pauses: bool = True, model: str | None = None) -> dict:
+              prompt: str | None = None, style: str = "auto", language: str = "auto", amount: str = "auto",
+              cut_pauses: bool = True, model: str | None = None, edit_style: str = "educational",
+              videos: list | None = None, format: str = "9:16", music: str = "auto") -> dict:
     from . import reel_ops
     from .planner import plan as plan_prompt
     from .ops import OPS
     p0, p1 = ctx.p0, ctx.p1
     span = lambda a, b: (p0 + (p1 - p0) * a, p0 + (p1 - p0) * b)  # noqa: E731
+    sty = STYLES.get(edit_style) or STYLES["educational"]
+    if amount in (None, "", "auto"):
+        amount = sty["amount"]
+    zooms = sty["zooms"]
 
     # 0. what the instruction asks for (amount / caption style words), planned up front
     planned = []
@@ -194,6 +351,10 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
             amount = "lots"
         elif re.search(r"\b(minimal|simple|calm|clean|subtle|few)\b", t):
             amount = "few"
+        if re.search(r"\bno (zoom|zooms)\b|without zoom", t):
+            zooms = False
+        if re.search(r"\bno music\b|without music", t):
+            music = "none"
         from ..captions.ass import CAPTION_PRESETS
         named = next((k for k in sorted(CAPTION_PRESETS, key=len, reverse=True)
                       if re.search(rf"\b{re.escape(k.replace('-', ' '))}\b|\b{re.escape(k)}\b", t)), None)
@@ -203,81 +364,141 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
         planned = [o for o in res.get("ops", []) if o.get("op") not in ("professional_reel", "auto_reel", "add_captions")]
         ctx.log.append(f"Your instruction: {len(planned)} extra step(s)" + (f" ({res['warning']})" if res.get("warning") else ""))
 
-    # 1. the footage (and the separate voice recording)
+    # 1. the footage (several clips in order) and the separate voice recording
     ctx.p0, ctx.p1 = span(0.0, 0.1)
     clips = p["tracks"]["main"]["clips"]
-    vid_id = video or (clips[0]["assetId"] if clips else None)
-    if not vid_id:
+    ids = [x for x in (videos or []) if x] or [video or (clips[0]["assetId"] if clips else None)]
+    if not ids[0]:
         vids = [a for a in storage.load_assets(ctx.pid).values() if a.get("kind") == "video"]
-        vid_id = vids[0]["id"] if vids else None
-    if not vid_id:
+        ids = [vids[0]["id"]] if vids else []
+    if not ids:
         raise ValueError("Add a video first (Media tab, or the video box in Auto Reel).")
-    v = _wait_ready(ctx, vid_id)
-    if v.get("kind") != "video":
-        raise ValueError(f"{v.get('name')} is not a video.")
+    vs = [_wait_ready(ctx, x) for x in ids]
+    for v_ in vs:
+        if v_.get("kind") != "video":
+            raise ValueError(f"{v_.get('name')} is not a video.")
+    v = vs[0]
     if audio:
         a = _wait_ready(ctx, audio)
         if not a.get("hasAudio"):
             raise ValueError(f"{a.get('name')} has no sound.")
+        if len(vs) > 1:   # several clips + one voice: join the clips first, then lay the voice over them
+            v = concat_videos(ctx, vs)
         v = mux_voiceover(ctx, v, a)
-        ctx.log.append(f"Used {a.get('name')} as the voice of {storage.load_assets(ctx.pid)[vid_id].get('name')}")
-    if not clips or clips[0]["assetId"] != v["id"] or audio:
+        ctx.log.append(f"Used {a.get('name')} as the voice of {', '.join(x.get('name', '') for x in vs)}")
         p["tracks"]["main"]["clips"] = [make_clip(v)]
+    elif len(vs) > 1 or not clips or clips[0]["assetId"] != v["id"]:
+        p["tracks"]["main"]["clips"] = [make_clip(x) for x in vs]
+        if len(vs) > 1:
+            ctx.log.append(f"Placed {len(vs)} clips in order")
     p["assets"] = storage.load_assets(ctx.pid)
     p["tracks"]["fx"]["items"] = [x for x in p["tracks"]["fx"]["items"] if x.get("auto") != "auto_reel"]
-    if not v.get("hasAudio") and not script:
+    has_voice = any(x.get("hasAudio") for x in vs) or bool(audio)
+    if not has_voice and not script:
         ctx.log.append("This video has no sound: no captions. Add your voice recording or a script.")
 
     # 2. format, pauses, voice, natural look
-    steps = [(set_aspect, {"aspect": "9:16"})]
-    if cut_pauses and v.get("hasAudio"):
+    steps = [(set_aspect, {"aspect": FORMATS.get(str(format), "9:16")})]
+    if cut_pauses and has_voice:
         steps.append((remove_silences, {}))
     steps += [(audio_preset, {"preset": "reel"}), (auto_enhance, {"strength": 0.7})]
     for k, (fn, args) in enumerate(steps):
         ctx.p0, ctx.p1 = span(0.1 + 0.25 * k / len(steps), 0.1 + 0.25 * (k + 1) / len(steps))
         p = fn(ctx, p, **args)
 
-    # 3. captions: your script (exact words, Telugu or English) or the speech itself
-    ctx.p0, ctx.p1 = span(0.35, 0.75)
-    cap = style if style and style != "auto" else ("telugu-pop" if language == "te" else "creator")
+    # 3. captions: your script (exact words, Telugu or English) or the speech itself, in its own script
+    ctx.p0, ctx.p1 = span(0.35, 0.72)
+    cap = style if style and style != "auto" else ("telugu-pop" if language == "te" else sty["caption"])
     if script and script.strip():
         p = reel_ops.script_captions(ctx, p, script=script, style=cap, model=model)
-    elif v.get("hasAudio"):
+    elif has_voice:
         p = add_captions(ctx, p, language=language or "auto", style=cap, model=model)
-        if style in (None, "", "auto") and p["captions"].get("language") == "te":
+        if style in (None, "", "auto") and p["captions"].get("language") == "te" and cap not in ("sqlreel",):
             p = set_caption_style(ctx, p, "telugu-pop")
 
-    # 4. animations that suit what is said, punch-ins, smooth cuts
-    ctx.p0, ctx.p1 = span(0.75, 0.85)
+    cw = p["captions"].get("words") or []
+    if cw and sum(bool(re.search(r"\w", w["text"])) for w in cw) < len(cw) * 0.5:
+        ctx.log.append("Warning: the speech model could not read this language well. Use a bigger model "
+                       "(STUDIO_WHISPER_MODEL=medium or large-v3 for Telugu) or paste your script for exact subtitles.")
+
+    # 4. animations that suit what is said (+ SQL / marketing explainer cards), smooth cuts
+    ctx.p0, ctx.p1 = span(0.72, 0.8)
     words = map_words(p) if p["captions"].get("enabled") else []
+    topic_words = words
+    if words and p["captions"].get("language") not in (None, "en"):
+        # Telugu speech: English terms (JOIN, CTR, campaign…) are found in the English-mode timing transcript
+        try:
+            reel_ops.ensure_timing(ctx, p, model)
+            topic_words = words + reel_ops.timing_words(p)
+            topic_words.sort(key=lambda w: w["start"])
+        except Exception:
+            topic_words = words
     total = total_duration(p)
-    fx = plan_animations(words, total, amount)
+    fx = plan_animations(words, total, amount, topic_words=topic_words, kinds=sty.get("kinds"))
     for f in fx:
         item = make_item("fx", fx=f["fx"], start=f["start"], duration=f["duration"], text=f.get("text", ""),
                          opts=f.get("opts") or {})
         item["auto"] = "auto_reel"
+        item["alts"] = f.get("alts") or []
         p["tracks"]["fx"]["items"].append(item)
     if fx:
         ctx.log.append("Animations: " + ", ".join(f"{f['fx']} at {f['start']:.1f}s" for f in fx))
     elif amount != "none":
         ctx.log.append("No animations added (no speech found to place them on)")
-    if words and amount in ("some", "lots"):
+    if words and zooms and amount in ("some", "lots"):
         p = zoom_on_keywords(ctx, p, every=9.0 if amount == "some" else 6.0)
     p = add_transitions(ctx, p, type="fade", jump_cuts=True)
+
+    # 5. music: original bed in the style's mood (or none), always under the voice
+    ctx.p0, ctx.p1 = span(0.8, 0.86)
+    mood = sty["music"] if music in (None, "", "auto") else (None if music == "none" else music)
+    if mood:
+        p = add_music(ctx, p, mood, sty["volume"] or 0.12)
     p = normalize_audio(ctx, p, target=-14)
 
-    # 5. anything else the instruction asked for
+    # 6. anything else the instruction asked for
     for k, o in enumerate(planned):
         spec = OPS.get(o["op"])
         if not spec:
             continue
-        ctx.p0, ctx.p1 = span(0.85 + 0.15 * k / len(planned), 0.85 + 0.15 * (k + 1) / len(planned))
+        ctx.p0, ctx.p1 = span(0.86 + 0.14 * k / len(planned), 0.86 + 0.14 * (k + 1) / len(planned))
         try:
             p = spec["fn"](ctx, p, **{kk: vv for kk, vv in (o.get("args") or {}).items() if vv is not None})
         except Exception as e:  # one step failing should not lose the Reel
             ctx.log.append(f"Skipped “{o['op']}”: {e}")
     ctx.p0, ctx.p1 = p0, p1
     p["settings"]["fps"] = 30
-    ctx.log.append("Your Reel is ready: press Play to watch, Export to download.")
+    p["autoReel"] = {"style": edit_style, "language": language, "format": format, "amount": amount}
+    ctx.log.append(f"Style: {sty['label']}. Your Reel is ready: press Play to watch, Export to download.")
     return p
 
+
+@op("replan_animations", "Choose the animations again (keeps captions, cuts and sound).",
+    {"amount": "none, few, some or lots", "edit_style": f"one of {list(STYLES)}", "start": "only from here (seconds)",
+     "end": "only up to here (seconds)"})
+def replan_animations(ctx: Ctx, p: dict, amount: str = "some", edit_style: str = "educational",
+                      start: float | None = None, end: float | None = None) -> dict:
+    from . import reel_ops
+    sty = STYLES.get(edit_style) or STYLES["educational"]
+    words = map_words(p) if p["captions"].get("enabled") else []
+    if not words:
+        raise ValueError("Add captions first: animations are placed on your words.")
+    topic = words
+    if p["captions"].get("language") not in (None, "en"):
+        try:
+            topic = sorted(words + reel_ops.timing_words(p), key=lambda w: w["start"])
+        except Exception:
+            pass
+    lo, hi = float(start if start is not None else 0), float(end if end is not None else 1e9)
+    keep = [x for x in p["tracks"]["fx"]["items"] if x.get("auto") != "auto_reel" or not (lo <= x["start"] < hi)]
+    total = total_duration(p)
+    fx = [f for f in plan_animations(words, total, amount, topic_words=topic, kinds=sty.get("kinds"))
+          if lo <= f["start"] < hi and not any(k["start"] < f["start"] + f["duration"] and f["start"] < k["start"] + k["duration"]
+                                               for k in keep)]
+    for f in fx:
+        item = make_item("fx", fx=f["fx"], start=f["start"], duration=f["duration"], text=f.get("text", ""), opts=f.get("opts") or {})
+        item["auto"], item["alts"] = "auto_reel", f.get("alts") or []
+        keep.append(item)
+    p["tracks"]["fx"]["items"] = keep
+    ctx.log.append(f"Animations chosen again: {len(fx)}" + (": " + ", ".join(f["fx"] for f in fx) if fx else ""))
+    return p
