@@ -1,6 +1,7 @@
 import { useState } from "react";
 import AssistantPanel from "./panels/AssistantPanel";
 import AudioPanel from "./panels/AudioPanel";
+import AutoReelPanel from "./panels/AutoReelPanel";
 import CaptionsPanel from "./panels/CaptionsPanel";
 import EnhancePanel from "./panels/EnhancePanel";
 import AnimationsPanel from "./panels/AnimationsPanel";
@@ -10,6 +11,7 @@ import MediaPanel from "./panels/MediaPanel";
 import SqlReelPanel from "./panels/SqlReelPanel";
 
 const TABS = [
+  ["auto", "✨", "Auto Reel"],
   ["ai", "✦", "AI"],
   ["sql", "⌗", "Explainer"],
   ["media", "▣", "Media"],
@@ -25,7 +27,7 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 export default function LeftPanel({ onImport, uploads }: { onImport: (f: FileList | File[]) => void; uploads: { name: string; f: number }[] }) {
-  const [tab, setTab] = useState<Tab>("media");
+  const [tab, setTab] = useState<Tab>("auto");
   return (
     <div className="leftpanel">
       <nav className="rail">
@@ -36,6 +38,7 @@ export default function LeftPanel({ onImport, uploads }: { onImport: (f: FileLis
         ))}
       </nav>
       <div className="panel">
+        {tab === "auto" && <AutoReelPanel />}
         {tab === "ai" && <AssistantPanel />}
         {tab === "sql" && <SqlReelPanel />}
         {tab === "media" && <MediaPanel onImport={onImport} uploads={uploads} />}

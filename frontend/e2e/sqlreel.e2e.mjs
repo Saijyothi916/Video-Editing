@@ -39,6 +39,7 @@ try {
   await page.getByTestId("new-name").fill("SQL GROUP BY reel");
   await page.getByTestId("create").click();
   await page.waitForURL(/#\/p\//);
+  await page.getByTestId("tab-media").click();
   await page.getByTestId("file-input").setInputFiles(media);
   await page.getByTestId("main-clip").first().waitFor({ timeout: 90_000 });
 

@@ -375,3 +375,7 @@ kbd { background: var(--panel2); border: 1px solid var(--line2); border-radius: 
 .fx-badge { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 25; background: #0009; border: 3px dashed #c06cff; color: #fff; border-radius: 30px; padding: 22px 40px; font-size: 46px; text-align: center; pointer-events: none; }
 .fx-badge small { display: block; font-size: 28px; color: #ddd; }
 .fx-card.on { border-color: var(--accent); background: #2a2350; }
+.autoreel input[type=file] { width: 100%; font-size: 12px; }
+.autoreel .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; border-radius: 12px; background: var(--panel2, #23252c); }
+button.rec.on { background: #c0392b; border-color: #c0392b; color: #fff; animation: recpulse 1s infinite; }
+@keyframes recpulse { 50% { opacity: .7 } }

@@ -494,4 +494,4 @@ def describe_ops() -> list[dict]:
 
 
 # script-driven Reel operations register themselves into OPS
-from . import reel_ops, sql_reel  # noqa: E402,F401
+from . import auto_reel, reel_ops, sql_reel  # noqa: E402,F401

@@ -62,6 +62,11 @@ def plan_for(xs: list[dict], a: float) -> list[dict]:
         for k, v in (x.get("opts") or {}).items():
             if v not in (None, ""):
                 d[k] = v
+        # options given in timeline seconds (todo ticks, tap moment) → seconds of this baked window
+        if name == "todo" and d.get("ticks"):
+            d["ticks"] = "|".join(f"{float(t) - a:.3f}" for t in str(d["ticks"]).split("|") if str(t).strip())
+        if name == "tap" and d.get("at") not in (None, ""):
+            d["at"] = round(float(d["at"]) - a, 3)
         plan.append(d)
     return plan
 

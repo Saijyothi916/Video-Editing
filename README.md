@@ -57,6 +57,31 @@ docker run -d -p 8000:8000 -e STUDIO_PASSWORD=choose-a-password -v reel-data:/da
 "Local" means it runs on your machine and needs no account or network. Models are downloaded
 once on first use.
 
+### 0. Auto Reel (the first tab): video in, Reel out
+
+1. Choose your **video**. Optional: a **separate voice recording** (file, or **🎙 Record my voice now** in the
+   browser), your **script** (exact caption text, Telugu or English) and an **instruction**, typed or spoken
+   with **🎤 Speak instruction** (Whisper writes it down in English, from English or Telugu speech).
+2. Pick caption style, language, how many animations (none / few / some / lots) and whether to cut pauses.
+3. **✨ Make my Reel**: 9:16, pauses removed, Reel voice chain, natural enhance (no face changes), captions,
+   punch-in zooms, smooth cuts, −14 LUFS, and animations from the FX library placed by what you say:
+
+| You say | Animation |
+|---|---|
+| “first … second … third …” | checklist card that ticks each step as you say it (`todo`) |
+| a number: “10K”, “50 percent”, “2 million” | glass card with the number counting up (`liquid-glass-graph`) |
+| “3x”, “10x” | selection box around the multiplier (`select-resize`) |
+| “don't”, “never”, “mistake”, “avoid” | red stamp (`reject-stamp`) |
+| “follow” near the end | Follow button that flips to Following (`tap`) |
+| “comment …” near the end | comment box typing your word (`comment-box`) |
+| your highlighted key words | big word behind you, glowing word, or a quick punch-in |
+
+Effects never overlap and keep a minimum gap set by the amount. A separate voice recording replaces the video's
+sound (a shorter video loops to its length). Everything stays editable on the timeline. The microphone works at
+`http://localhost:8000` or on https (browser rule). Rule-based, no paid AI needed; the instruction uses the
+assistant (offline planner, or Claude with `ANTHROPIC_API_KEY`). Tests: `tests/test_auto_reel.py`,
+`frontend/e2e/autoreel.e2e.mjs`.
+
 ### 1. Editing
 
 | Feature | How it works | Library | Local/API | Limitations |

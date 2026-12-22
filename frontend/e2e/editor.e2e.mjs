@@ -35,6 +35,7 @@ try {
   await page.waitForURL(/#\/p\//);
 
   step("import media (first video goes onto the timeline automatically)");
+  await page.getByTestId("tab-media").click();
   await page.getByTestId("file-input").setInputFiles(media);
   await page.getByTestId("main-clip").first().waitFor({ timeout: 90_000 });
   await page.getByTestId("exact-frame").waitFor({ timeout: 60_000 });

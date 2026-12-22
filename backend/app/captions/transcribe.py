@@ -74,3 +74,14 @@ def _fix_overlaps(words: list[dict]) -> None:
             a["end"], b["start"] = mid, mid
         if a["end"] - a["start"] < 0.05:
             a["end"] = a["start"] + 0.05
+
+
+def voice_prompt(path: str, model: str | None = None) -> dict:
+    """A spoken instruction → English text (Whisper translates Telugu and other languages)."""
+    m = get_model(model)
+    audio = ffutil.decode_audio(path, sr=16000)
+    if len(audio) < 16000 * 0.3:
+        return {"text": "", "language": None}
+    segments, info = m.transcribe(audio, task="translate", vad_filter=True, beam_size=5)
+    text = " ".join(s.text.strip() for s in segments).strip()
+    return {"text": text, "language": info.language}

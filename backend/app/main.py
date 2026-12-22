@@ -161,6 +161,21 @@ def upload(pid: str, file: UploadFile = File(...)):
     return {"asset": storage.load_assets(pid)[aid], "job": job.to_dict()}
 
 
+@app.post("/api/voice-prompt")
+def voice_prompt(file: UploadFile = File(...)):
+    """Speak your instruction instead of typing it: returns the words (in English)."""
+    import tempfile
+    from .captions.transcribe import voice_prompt as vp
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / ("prompt" + (Path(file.filename or "").suffix or ".webm"))
+        with open(path, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        try:
+            return vp(str(path))
+        except Exception as e:
+            raise HTTPException(400, f"Could not hear that recording: {str(e)[-200:]}")
+
+
 @app.get("/api/projects/{pid}/assets")
 def assets(pid: str):
     _project_or_404(pid)
