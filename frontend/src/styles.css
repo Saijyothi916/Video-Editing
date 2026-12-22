@@ -400,3 +400,13 @@ button.linkish { background: none; border: none; padding: 0; color: var(--accent
 .sfx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; }
 .sfx-item { display: flex; gap: 4px; }
 .sfx-item button:last-child { flex: 1; font-size: 12px; text-align: left; }
+.start-box h1 { text-align: center; font-family: "Playfair Display", serif; font-size: 34px; margin-bottom: 14px; }
+.sb-box { background: #212121; border: 1px solid #3a3a3a; border-radius: 26px; padding: 14px 14px 10px; }
+.sb-box textarea { width: 100%; background: transparent; border: none; resize: vertical; font-size: 16px; color: inherit; outline: none; min-height: 96px; }
+.sb-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.sb-bar { display: flex; align-items: center; gap: 8px; }
+.sb-hint { flex: 1; font-size: 12px; opacity: .7; }
+.sb-round { width: 44px; height: 44px; border-radius: 50%; font-size: 20px; padding: 0; display: grid; place-items: center; }
+.sb-start { border-radius: 24px; padding: 10px 26px; font-size: 16px; font-weight: 700; letter-spacing: .5px; }
+.sb-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 4px; }
+.sb-chips .chip.on { background: rgba(124, 92, 255, .25); }

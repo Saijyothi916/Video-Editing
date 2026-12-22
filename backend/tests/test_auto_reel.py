@@ -256,3 +256,45 @@ def test_sound_effect_library():
     assert c["role"] == "sfx" and c["start"] == 1.5 and not c["duck"]
     with pytest.raises(ValueError):
         sl.ensure_asset(p["id"], "nope")
+
+
+# ---------------------------------------------------------------- the one START box
+
+from app.assistant.auto_reel import infer_settings  # noqa: E402
+
+
+def test_start_box_reads_the_text():
+    s = infer_settings("make an sql joins video for youtube with neon captions")
+    assert (s["edit_style"], s["format"], s["is_script"]) == ("sql", "16:9", False)
+    s = infer_settings("ఈ రోజు మనం SQL లో GROUP BY నేర్చుకుందాం.")
+    assert (s["language"], s["is_script"]) == ("te", True)
+    s = infer_settings("Meta ads basics.\nEvery ad has a campaign.\nThen an ad set and an ad.")
+    assert (s["edit_style"], s["is_script"]) == ("meta-ads", True)
+    assert infer_settings("")["edit_style"] == "educational"
+
+
+def test_text_alone_makes_a_text_video():
+    p = storage.create_project("text only", "9:16")
+    text = ("Every Meta ad has three levels.\nThe campaign holds the objective, like leads.\n"
+            "The ad set picks the location, Hyderabad with a radius.\nWatch your CTR and your ROAS.")
+    r = jobs.run_inline(run_ops, p["id"], storage.full_project(p["id"]), [{"op": "auto_reel", "args": {"prompt": text}}])
+    q, log = r["project"], r["log"]
+    q["assets"] = storage.load_assets(p["id"])
+    assert q["settings"]["aspect"] == "9:16" and q["autoReel"]["textVideo"] and q["autoReel"]["style"] == "meta-ads"
+    ws = map_words(q)
+    assert " ".join(w["text"] for w in ws) == " ".join(text.split())          # your exact words, in order
+    assert all(b["start"] >= a["end"] - 1e-6 for a, b in zip(ws, ws[1:]))
+    fx = [x["fx"] for x in q["tracks"]["fx"]["items"]]
+    assert {"ads-objective", "ads-location"} & set(fx), log
+    assert any(c.get("role") == "music" for c in q["tracks"]["audio"]["clips"])
+    t = ws[len(ws) // 2]["start"] + 0.1
+    a = np.asarray(Image.open(io.BytesIO(ex.render_frame(q["id"], q, t, 360))).convert("RGB")).astype(int)
+    q2 = {**q, "captions": {**q["captions"], "enabled": False}}
+    b = np.asarray(Image.open(io.BytesIO(ex.render_frame(q["id"], q2, t, 360))).convert("RGB")).astype(int)
+    assert np.abs(a - b).mean() > 0.5                                         # the text is on screen
+
+
+def test_short_instruction_without_footage_asks_for_it():
+    p = storage.create_project("nothing", "9:16")
+    with pytest.raises(ValueError, match="Attach"):
+        jobs.run_inline(run_ops, p["id"], storage.full_project(p["id"]), [{"op": "auto_reel", "args": {"prompt": "make it nice"}}])

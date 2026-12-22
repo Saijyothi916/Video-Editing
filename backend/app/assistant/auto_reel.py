@@ -319,6 +319,89 @@ def add_music(ctx: Ctx, p: dict, mood: str, volume: float) -> dict:
     return p
 
 
+# ---------------------------------------------------------------- one box: work out everything from the text
+
+STYLE_WORDS = [  # first match wins
+    ("podcast", ("podcast", "interview style", "conversation")),
+    ("sql", ("sql", "query", "queries", "join", "group by", "database", "mysql", "select ", "cte", "window function")),
+    ("meta-ads", ("meta ads", "facebook ads", "instagram ads", "ads manager", "ad set", "campaign", "roas", "ctr", "cpc", "cpm")),
+    ("dashboard", ("dashboard", "power bi", "tableau", "report walkthrough")),
+    ("marketing", ("marketing", "seo", "brand awareness", "social media", "content strategy", "instagram", "followers", "reels")),
+    ("business", ("promo", "promotional", "business", "product launch", "offer", "sale ")),
+    ("personal", ("personal brand", "about me", "my journey", "introduce myself")),
+    ("story", ("story", "storytelling", "vlog", "day in my life")),
+    ("ai-explainer", ("ai tool", "chatgpt", "claude", "gemini", "prompt", "artificial intelligence")),
+]
+TELUGU = re.compile(r"[\u0C00-\u0C7F]")
+
+
+def infer_settings(text: str) -> dict:
+    """Style, language, format and whether the text is a script, from whatever was typed."""
+    t = " " + (text or "").lower() + " "
+    style = next((k for k, keys in STYLE_WORDS if any(x in t for x in keys)), "educational")
+    language = "te" if (TELUGU.search(text or "") or " telugu" in t) else "en" if " english" in t else "auto"
+    fmt = ("16:9" if re.search(r"youtube(?! short)|landscape|16[:x]9|horizontal", t) else
+           "1:1" if re.search(r"\bsquare\b|1[:x]1", t) else "4:5" if re.search(r"4[:x]5|portrait post", t) else "9:16")
+    lines = [x for x in (text or "").splitlines() if x.strip()]
+    n = len(re.findall(r"\S+", text or ""))
+    instruction = re.match(r"\s*(please\s+)?(make|create|edit|add|give|turn|convert|cut|remove|use|i want|i need|can you)\b",
+                           (text or "").lower())
+    sentences = len(re.findall(r"[.!?।](\s|$)", text or ""))
+    is_script = bool(TELUGU.search(text or "")) or ((len(lines) >= 3 or n >= 30 or sentences >= 3)
+                                                    and not (instruction and len(lines) < 3))
+    return {"edit_style": style, "language": language, "format": fmt, "is_script": is_script,
+            "label": STYLES[style]["label"]}
+
+
+def _script_lines(text: str) -> list[str]:
+    lines = [re.sub(r"^\s*\[(card|challenge|outro)\]\s*", "", x).strip() for x in (text or "").splitlines()]
+    lines = [x for x in lines if x]
+    if len(lines) == 1:   # one paragraph: one line per sentence
+        lines = [x.strip() for x in re.split(r"(?<=[.!?।])\s+", lines[0]) if x.strip()]
+    return lines
+
+
+def text_video(ctx: Ctx, p: dict, text: str, fmt: str = "9:16") -> dict:
+    """No footage: a moving colour background, your text as big animated captions line by line, timed for reading."""
+    from ..media.ingest import ingest
+    lines = _script_lines(text)
+    if not lines:
+        raise ValueError("Paste the text you want in the video, or attach a video.")
+    durs = [max(1.8, len(ln.split()) / 2.6 + 0.6) for ln in lines]
+    total = sum(durs) + 1.0
+    W, H = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)}.get(fmt, (1080, 1920))
+    aid = uid("m_")
+    d = storage.media_dir(ctx.pid, aid)
+    out = d / "source.mp4"
+    ctx.progress(0.1, "Making the background")
+    ffutil.run(["-f", "lavfi", "-i", f"gradients=s={W}x{H}:c0=0x1b1446:c1=0x3b1d6e:c2=0x0f3b5f:c3=0x5a1f4f:n=4:speed=0.012:r=30:d={total:.2f}",
+                "-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={total:.2f}", "-shortest",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out)])
+    storage.update_asset(ctx.pid, aid, id=aid, name="Text video background.mp4", path=str(out), status="queued", ready=False,
+                         added=time.time(), generated="text-video")
+
+    class _J:
+        def update(self, f, msg=None):
+            ctx.progress(0.2, msg)
+    v = ingest(_J(), ctx.pid, aid, str(out))
+    p["tracks"]["main"]["clips"] = [make_clip(v)]
+    p["assets"] = storage.load_assets(ctx.pid)
+    words, t = [], 0.5
+    for ln, dur in zip(lines, durs):
+        toks = ln.split()
+        step = (dur - 0.3) / max(1, len(toks))
+        for k, tok in enumerate(toks):
+            words.append({"id": uid("w_"), "assetId": v["id"], "start": round(t + k * step, 3),
+                          "end": round(t + (k + 1) * step - 0.02, 3), "text": tok, "conf": 1.0, "hl": False})
+        t += dur
+    p["captions"]["words"] = words
+    p["captions"]["enabled"] = True
+    p["captions"]["language"] = "te" if TELUGU.search(text) else "en"
+    p.setdefault("script", {})["text"] = "\n".join(lines)
+    ctx.log.append(f"Text video: {len(lines)} line(s), {total:.0f} s on a moving background (no footage given)")
+    return p
+
+
 def add_animation_sounds(ctx: Ctx, p: dict, fx: list[dict]) -> dict:
     """earshot sound effects in sync with the animations: a swoosh as a card slides in, a pop per checklist
     tick, a stamp, a tap, a coin… (audio/sfx_library.py). Replaces the ones a previous run added."""
@@ -359,13 +442,23 @@ def add_animation_sounds(ctx: Ctx, p: dict, fx: list[dict]) -> dict:
      "cut_pauses": "remove long pauses (default true)", "sfx": "sound effects on the animations (default: the style's)"})
 def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = None, script: str | None = None,
               prompt: str | None = None, style: str = "auto", language: str = "auto", amount: str = "auto",
-              cut_pauses: bool = True, model: str | None = None, edit_style: str = "educational",
-              videos: list | None = None, format: str = "9:16", music: str = "auto", sfx: bool | None = None) -> dict:
+              cut_pauses: bool = True, model: str | None = None, edit_style: str = "auto",
+              videos: list | None = None, format: str = "auto", music: str = "auto", sfx: bool | None = None) -> dict:
     from . import reel_ops
     from .planner import plan as plan_prompt
     from .ops import OPS
     p0, p1 = ctx.p0, ctx.p1
     span = lambda a, b: (p0 + (p1 - p0) * a, p0 + (p1 - p0) * b)  # noqa: E731
+    text_all = "\n".join(x for x in (script, prompt) if x)
+    guess = infer_settings(text_all)
+    if script in (None, "") and prompt and guess["is_script"]:   # the one box held a script, not an instruction
+        script, prompt = prompt, None
+    if edit_style in (None, "", "auto"):
+        edit_style = guess["edit_style"]
+    if format in (None, "", "auto"):
+        format = guess["format"]
+    if language in (None, "", "auto") and guess["language"] != "auto":
+        language = guess["language"]
     sty = STYLES.get(edit_style) or STYLES["educational"]
     if amount in (None, "", "auto"):
         amount = sty["amount"]
@@ -399,10 +492,15 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
     clips = p["tracks"]["main"]["clips"]
     ids = [x for x in (videos or []) if x] or [video or (clips[0]["assetId"] if clips else None)]
     if not ids[0]:
-        vids = [a for a in storage.load_assets(ctx.pid).values() if a.get("kind") == "video"]
+        vids = [a for a in storage.load_assets(ctx.pid).values() if a.get("kind") == "video" and not a.get("generated")]
         ids = [vids[0]["id"]] if vids else []
+    if not ids and not audio:
+        text = script or (prompt if guess["is_script"] else None)
+        if not text:
+            raise ValueError("Attach your video (or voice), or paste the script / text you want in the video.")
+        return _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1)
     if not ids:
-        raise ValueError("Add a video first (Media tab, or the video box in Auto Reel).")
+        raise ValueError("Attach a video to go with the voice recording (or paste text for a text video).")
     vs = [_wait_ready(ctx, x) for x in ids]
     for v_ in vs:
         if v_.get("kind") != "video":
@@ -505,6 +603,40 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
     p["settings"]["fps"] = 30
     p["autoReel"] = {"style": edit_style, "language": language, "format": format, "amount": amount}
     ctx.log.append(f"Style: {sty['label']}. Your Reel is ready: press Play to watch, Export to download.")
+    return p
+
+
+def _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1):
+    ctx.p0, ctx.p1 = span(0.0, 0.4)
+    p = set_aspect(ctx, p, aspect=FORMATS.get(str(format), "9:16"))
+    p = text_video(ctx, p, text, FORMATS.get(str(format), "9:16"))
+    cap = "telugu-pop" if p["captions"]["language"] == "te" else sty["caption"]
+    p = set_caption_style(ctx, p, cap)
+    st = p["captions"]["style"]   # the text is the content here: big, two lines, a short phrase at a time
+    st.update(position=0.3, size=max(84, round(float(st.get("size") or 70) * 1.5)), maxWords=6, maxChars=22, lines=2)
+    from .ops import highlight_keywords
+    p = highlight_keywords(ctx, p)
+    ctx.p0, ctx.p1 = span(0.4, 0.8)
+    words = map_words(p)
+    fx = plan_animations(words, total_duration(p), "some" if amount in ("none", None) else amount, kinds=sty.get("kinds"))
+    fx = [f for f in fx if f["fx"] not in ("lean-in", "backdrop-word", "spotlight")] or fx   # no face to sit behind
+    p["tracks"]["fx"]["items"] = [x for x in p["tracks"]["fx"]["items"] if x.get("auto") != "auto_reel"]
+    for f in fx:
+        item = make_item("fx", fx=f["fx"], start=f["start"], duration=f["duration"], text=f.get("text", ""), opts=f.get("opts") or {})
+        item["auto"], item["alts"] = "auto_reel", f.get("alts") or []
+        p["tracks"]["fx"]["items"].append(item)
+    if fx:
+        ctx.log.append("Animations: " + ", ".join(f"{f['fx']} at {f['start']:.1f}s" for f in fx))
+    p = add_animation_sounds(ctx, p, fx if (sfx if sfx is not None else sty.get("sfx", True)) else [])
+    ctx.p0, ctx.p1 = span(0.8, 1.0)
+    mood = sty["music"] if music in (None, "", "auto") else (None if music == "none" else music)
+    if music != "none":   # no voice to duck under: the music can sit higher
+        p = add_music(ctx, p, mood or "calm", 0.32)
+    p = normalize_audio(ctx, p, target=-14)
+    ctx.p0, ctx.p1 = p0, p1
+    p["settings"]["fps"] = 30
+    p["autoReel"] = {"style": edit_style, "format": format, "amount": amount, "textVideo": True}
+    ctx.log.append(f"Style: {sty['label']}. Your video is ready: press Play to watch, Export to download.")
     return p
 
 

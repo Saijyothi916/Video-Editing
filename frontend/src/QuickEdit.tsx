@@ -1,52 +1,84 @@
-// The one-click home screen: upload video (+ audio), pick a style, language and format, EDIT MY VIDEO.
-// Creates the project, uploads, runs the Auto Reel pipeline on the server, saves, and opens the editor.
-import { useState } from "react";
+// The home screen: ONE box and ONE START button. Type an instruction or paste your script (or both),
+// attach your video / voice if you have them, press START. Style, language and format are worked out
+// from what you typed (shown as chips; change them if you like). Text alone makes a text video.
+import { useEffect, useRef, useState } from "react";
 import { api, upload, waitJob } from "./api";
+import { useRecorder } from "./editor/panels/AutoReelPanel";
 import type { Catalog, Project } from "./types";
 
-const FORMATS: [string, string, string][] = [
-  ["9:16", "Instagram Reel", "1080×1920"], ["shorts", "YouTube Shorts", "1080×1920"],
-  ["16:9", "YouTube", "1920×1080"], ["1:1", "Square", "1080×1080"], ["4:5", "Portrait post", "1080×1350"],
-];
-const ASPECT = (f: string) => (f === "shorts" ? "9:16" : f);
+type Guess = { edit_style: string; language: string; format: string; is_script: boolean; label: string };
+const FORMATS: Record<string, string> = { "9:16": "Reel 1080×1920", "16:9": "YouTube 1920×1080", "1:1": "Square", "4:5": "Portrait 1080×1350" };
+const LANGS: Record<string, string> = { auto: "Language: detect", en: "English", te: "Telugu (తెలుగు)" };
 
 export default function QuickEdit({ catalog }: { catalog: Catalog }) {
-  const styles = Object.entries((catalog as any).editStyles || {}) as [string, { label: string }][];
-  const [videos, setVideos] = useState<File[]>([]);
-  const [audio, setAudio] = useState<File | null>(null);
-  const [style, setStyle] = useState("educational");
-  const [language, setLanguage] = useState("auto");
-  const [format, setFormat] = useState("9:16");
-  const [script, setScript] = useState("");
-  const [showScript, setShowScript] = useState(false);
+  const styles = ((catalog as any).editStyles || {}) as Record<string, { label: string }>;
+  const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [guess, setGuess] = useState<Guess | null>(null);
+  const [over, setOver] = useState<{ style?: string; language?: string; format?: string }>({});
+  const [showOpts, setShowOpts] = useState(false);
   const [progress, setProgress] = useState<{ f: number; msg: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hearing, setHearing] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const mic = useRecorder();
 
-  const go = async () => {
+  useEffect(() => {
+    const h = setTimeout(() => {
+      fetch("/api/start/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) })
+        .then((r) => r.json()).then(setGuess).catch(() => undefined);
+    }, 300);
+    return () => clearTimeout(h);
+  }, [text]);
+
+  const videos = files.filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|mkv|webm|avi|3gp)$/i.test(f.name));
+  const audios = files.filter((f) => !videos.includes(f));
+  const style = over.style || guess?.edit_style || "educational";
+  const language = over.language || guess?.language || "auto";
+  const format = over.format || guess?.format || "9:16";
+  const busy = !!progress;
+  const ready = !!(files.length || (guess?.is_script && text.trim()));
+  const mode = videos.length ? (audios.length ? "video + your voice" : "your video") : audios.length ? "your voice" : "a text video (no footage)";
+
+  const speak = async () => {
+    try {
+      if (!mic.on) return await mic.start();
+      const f = await mic.stop();
+      setHearing(true);
+      const fd = new FormData();
+      fd.append("file", f);
+      const r = await fetch("/api/voice-prompt", { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || r.statusText);
+      if (j.text) setText((x) => (x.trim() ? `${x.trim()} ${j.text}` : j.text));
+    } catch (e) { setError((e as Error).message); } finally { setHearing(false); }
+  };
+
+  const start = async () => {
     setError(null);
     try {
-      setProgress({ f: 0, msg: "Creating the project" });
-      const base = videos[0]?.name.replace(/\.[^.]+$/, "") || "My video";
-      const p0 = await api.createProject(base, ASPECT(format));
-      const n = videos.length + (audio ? 1 : 0);
+      setProgress({ f: 0, msg: "Starting" });
+      const name = videos[0]?.name.replace(/\.[^.]+$/, "") || text.trim().split("\n")[0].slice(0, 40) || "My video";
+      const p0 = await api.createProject(name, format);
       const ids: string[] = [];
       let k = 0;
       const send = async (f: File) => {
-        const { asset } = await upload(p0.id, f, (fr) => setProgress({ f: 0.15 * (k + fr) / n, msg: `Uploading ${f.name} ${Math.round(fr * 100)}%` }));
+        const { asset } = await upload(p0.id, f, (fr) => setProgress({ f: 0.15 * (k + fr) / files.length, msg: `Uploading ${f.name} ${Math.round(fr * 100)}%` }));
         k += 1;
         return asset.id;
       };
       for (const f of videos) ids.push(await send(f));
-      const aid = audio ? await send(audio) : undefined;
-      setProgress({ f: 0.15, msg: "Analysing your video and audio" });
+      const voice = audios[0] ? await send(audios[0]) : undefined;
+      setProgress({ f: 0.15, msg: videos.length ? "Analysing your video and audio" : "Building your video" });
       const { project } = await api.getProject(p0.id);
       const job = await api.ops(project, [{ op: "auto_reel", args: {
-        videos: ids, audio: aid, edit_style: style, language, format, script: script.trim() || undefined,
-      } }], "Edit my video");
+        videos: ids, audio: voice, prompt: text.trim() || undefined,
+        edit_style: over.style || "auto", language: over.language || "auto", format: over.format || "auto",
+      } }], "START");
       const done = await waitJob(job.id, (j) => setProgress({ f: 0.15 + 0.83 * j.progress, msg: j.message || "Editing" }), 700);
       const res = done.result as { project: Project; log: string[] };
       await api.saveProject({ ...res.project, id: p0.id });
-      setProgress({ f: 1, msg: "Done: opening the editor" });
+      setProgress({ f: 1, msg: "Done: opening your video" });
       location.hash = `#/p/${p0.id}`;
     } catch (e) {
       setError((e as Error).message);
@@ -54,52 +86,58 @@ export default function QuickEdit({ catalog }: { catalog: Catalog }) {
     }
   };
 
-  const busy = !!progress;
   return (
-    <section className="quick-edit" data-testid="quick-edit">
-      <h1>Edit my video</h1>
-      <p className="muted">Upload your raw video (and your voice-over if you recorded it separately). The studio cuts pauses,
-        writes the subtitles, adds animations that match what you say, music, transitions and balanced sound. You can
-        change anything afterwards.</p>
-      <div className="qe-grid">
-        <label className="qe-drop">
-          <b>1. Upload video</b>
-          <span>{videos.length ? videos.map((f) => f.name).join(", ") : "One or more clips (they are joined in order)"}</span>
-          <input type="file" accept="video/*" multiple disabled={busy} data-testid="qe-video"
-            onChange={(e) => setVideos(Array.from(e.target.files || []))} />
-        </label>
-        <label className="qe-drop">
-          <b>2. Upload audio <small>(optional)</small></b>
-          <span>{audio ? audio.name : "A separate voice-over replaces the video's sound"}</span>
-          <input type="file" accept="audio/*,video/*" disabled={busy} data-testid="qe-audio"
-            onChange={(e) => setAudio(e.target.files?.[0] || null)} />
-        </label>
-        <label className="field"><span className="lbl">3. Editing style</span>
-          <select value={style} onChange={(e) => setStyle(e.target.value)} disabled={busy} data-testid="qe-style">
-            {styles.map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
-        </label>
-        <label className="field"><span className="lbl">4. Language</span>
-          <select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy} data-testid="qe-language">
-            <option value="auto">Detect automatically</option>
-            <option value="en">English</option>
-            <option value="te">Telugu (తెలుగు script subtitles)</option>
-          </select>
-        </label>
-        <label className="field"><span className="lbl">5. Output format</span>
-          <select value={format} onChange={(e) => setFormat(e.target.value)} disabled={busy} data-testid="qe-format">
-            {FORMATS.map(([k, l, d]) => <option key={k} value={k}>{l} ({d})</option>)}
-          </select>
-        </label>
-        <div className="field">
-          <button className="linkish" onClick={() => setShowScript((x) => !x)} disabled={busy}>
-            {showScript ? "▾" : "▸"} Script for exact subtitles (optional)</button>
-          {showScript && <textarea rows={4} value={script} onChange={(e) => setScript(e.target.value)} disabled={busy}
-            placeholder="Paste what you say, one caption line per line (Telugu or English)." />}
+    <section className="quick-edit start-box" data-testid="quick-edit">
+      <h1>What are we making today?</h1>
+      <div className="sb-box">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={busy} data-testid="sb-text" rows={5}
+          placeholder={"Type what you want, or paste your script.\ne.g. “SQL JOIN reel in Telugu, energetic, neon captions”\nor paste your full script (Telugu or English). Attach your video with ＋."} />
+        {files.length > 0 && (
+          <div className="sb-files">
+            {files.map((f) => (
+              <span key={f.name} className="chip">{videos.includes(f) ? "🎬" : "🎙"} {f.name}
+                <button className="icon" disabled={busy} onClick={() => setFiles(files.filter((x) => x !== f))}>✕</button></span>
+            ))}
+          </div>
+        )}
+        <div className="sb-bar">
+          <button className="sb-round" title="Attach video or voice" disabled={busy} onClick={() => fileRef.current?.click()} data-testid="sb-attach">＋</button>
+          <input ref={fileRef} type="file" multiple accept="video/*,audio/*" hidden data-testid="sb-files"
+            onChange={(e) => { setFiles([...files, ...Array.from(e.target.files || [])]); e.target.value = ""; }} />
+          <span className="sb-hint">{hearing ? "Listening…" : mic.on ? `Recording ${mic.secs}s — press 🎤 again to stop` : `Makes ${mode}`}</span>
+          <button className={`sb-round ${mic.on ? "rec on" : ""}`} title="Speak instead of typing" disabled={busy || hearing} onClick={speak} data-testid="sb-mic">🎤</button>
+          <button className="primary sb-start" disabled={!ready || busy} onClick={start} data-testid="sb-start">
+            {busy ? "Working…" : "▶ START"}</button>
         </div>
       </div>
-      <button className="primary big qe-go" disabled={!videos.length || busy} onClick={go} data-testid="qe-go">
-        {busy ? "Editing…" : "✨ EDIT MY VIDEO"}</button>
+      <div className="sb-chips">
+        <span className="chip on">{styles[style]?.label || style}</span>
+        <span className="chip">{LANGS[language] || language}</span>
+        <span className="chip">{FORMATS[format] || format}</span>
+        <span className="chip">{guess?.is_script ? "Your text = the words on screen" : text.trim() ? "Your text = instructions" : "Captions from your speech"}</span>
+        <button className="linkish" onClick={() => setShowOpts((x) => !x)} disabled={busy}>{showOpts ? "hide" : "change"}</button>
+      </div>
+      {showOpts && (
+        <div className="qe-grid">
+          <label className="field"><span className="lbl">Editing style</span>
+            <select value={over.style || ""} onChange={(e) => setOver({ ...over, style: e.target.value || undefined })} data-testid="qe-style">
+              <option value="">Auto ({styles[guess?.edit_style || "educational"]?.label})</option>
+              {Object.entries(styles).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
+          </label>
+          <label className="field"><span className="lbl">Language</span>
+            <select value={over.language || ""} onChange={(e) => setOver({ ...over, language: e.target.value || undefined })} data-testid="qe-language">
+              <option value="">Auto</option><option value="en">English</option><option value="te">Telugu (తెలుగు script)</option>
+            </select>
+          </label>
+          <label className="field"><span className="lbl">Output format</span>
+            <select value={over.format || ""} onChange={(e) => setOver({ ...over, format: e.target.value || undefined })} data-testid="qe-format">
+              <option value="">Auto</option>
+              {Object.entries(FORMATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       {progress && (
         <div className="qe-progress" data-testid="qe-progress">
           <div className="bar"><i style={{ width: `${Math.round(progress.f * 100)}%` }} /></div>
@@ -107,8 +145,8 @@ export default function QuickEdit({ catalog }: { catalog: Catalog }) {
         </div>
       )}
       {error && <div className="error">{error}</div>}
-      <p className="muted small">Long videos take a few minutes (speech recognition and effects run on this computer).
-        Nothing is published anywhere; the finished video is exported from the editor.</p>
+      <p className="muted small">START cuts pauses, writes subtitles, picks animations that match your words, adds music, sound
+        effects, transitions and balanced sound, then opens the editor to check and export. Nothing is published.</p>
     </section>
   );
 }

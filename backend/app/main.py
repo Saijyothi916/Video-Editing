@@ -164,6 +164,13 @@ def upload(pid: str, file: UploadFile = File(...)):
     return {"asset": storage.load_assets(pid)[aid], "job": job.to_dict()}
 
 
+@app.post("/api/start/settings")
+def start_settings(body: dict = Body(...)):
+    """What the one START box will do with this text: style, language, format, script or instruction."""
+    from .assistant.auto_reel import infer_settings
+    return infer_settings(str(body.get("text") or ""))
+
+
 @app.post("/api/voice-prompt")
 def voice_prompt(file: UploadFile = File(...)):
     """Speak your instruction instead of typing it: returns the words (in English)."""

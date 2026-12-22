@@ -25,18 +25,17 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 
 try {
-  step("home screen: upload video + audio, style, language, format");
+  step("home screen: one box — type, attach video + voice, see what it will do");
   await page.goto(base);
   await page.getByTestId("quick-edit").waitFor();
-  await page.getByTestId("qe-video").setInputFiles(video);
-  await page.getByTestId("qe-audio").setInputFiles(voice);
-  await page.getByTestId("qe-style").selectOption("meta-ads");
-  await page.getByTestId("qe-language").selectOption("en");
-  await page.getByTestId("qe-format").selectOption("9:16");
+  await page.getByTestId("sb-text").fill("Meta Ads tutorial reel in English, clean captions");
+  await page.getByTestId("sb-files").setInputFiles([video, voice]);
+  await page.locator(".sb-chips", { hasText: "Meta Ads tutorial" }).waitFor({ timeout: 10_000 });
+  assert.match(await page.locator(".sb-chips").innerText(), /English/);
   await page.screenshot({ path: `${shots}/qe-1-home.png` });
 
-  step("EDIT MY VIDEO");
-  await page.getByTestId("qe-go").click();
+  step("START");
+  await page.getByTestId("sb-start").click();
   await page.getByTestId("qe-progress").waitFor();
   await page.waitForURL(/#\/p\//, { timeout: 1_200_000 });
   await page.getByTestId("applied").waitFor({ timeout: 60_000 });
@@ -91,6 +90,24 @@ try {
   assert.equal(`${v.width}x${v.height}`, "1080x1920");
   assert.ok(a, "audio stream");
   await page.screenshot({ path: `${shots}/qe-4-exported.png` });
+
+  step("text only: paste a script, START → a text video");
+  await page.goto(base);
+  await page.getByTestId("sb-text").fill("SQL joins in one minute.\nAn inner join keeps the rows that match.\nA left join keeps every row from the left table.\nComment JOIN for part two.");
+  await page.locator(".sb-chips", { hasText: "SQL tutorial" }).waitFor({ timeout: 10_000 });
+  assert.match(await page.locator(".sb-hint").innerText(), /text video/);
+  await page.getByTestId("sb-start").click();
+  await page.waitForURL(/#\/p\//, { timeout: 600_000 });
+  await page.getByTestId("applied").waitFor({ timeout: 60_000 });
+  const pid2 = page.url().split("#/p/")[1];
+  const t = (await (await page.request.get(new URL(`/api/projects/${pid2}`, base).toString())).json()).project;
+  console.log(`  text video: ${t.captions.words.length} words · ${t.tracks.fx.items.map((x) => x.fx).join(", ")}`);
+  assert.ok(t.captions.words.length >= 20 && t.tracks.fx.items.some((x) => x.fx === "sql-join"));
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowRight");
+  await page.getByTestId("exact-frame").waitFor({ timeout: 240_000 });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${shots}/qe-5-textvideo.png` });
 
   assert.deepEqual(errors, [], `browser errors: ${errors.join("\n")}`);
   console.log("E2E PASSED");

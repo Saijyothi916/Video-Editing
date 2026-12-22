@@ -57,7 +57,17 @@ docker run -d -p 8000:8000 -e STUDIO_PASSWORD=choose-a-password -v reel-data:/da
 "Local" means it runs on your machine and needs no account or network. Models are downloaded
 once on first use.
 
-### Home screen: EDIT MY VIDEO (one click)
+### Home screen: one box, one ▶ START
+
+Type what you want, paste your script, or both; attach your video and/or voice with ＋ (or speak with 🎤);
+press **▶ START**. The studio works out the editing style, language (Telugu script → Telugu) and format
+(“youtube” → 16:9, “square” → 1:1) from the text and shows them as chips (**change** to override). Text that
+reads like a script (3+ lines, 3+ sentences, 30+ words, or Telugu) becomes the exact words on screen; a short
+instruction is applied as instructions. **Text alone** (no footage) makes a text video: a moving colour
+background, your lines as big animated captions timed for reading, matching explainer cards, music and sound
+effects (there is no synthetic voice-over).
+
+### The previous home screen flow: EDIT MY VIDEO (one click)
 
 Upload video (one or more clips) → optional separate voice-over → **editing style** → language → output format →
 **✨ EDIT MY VIDEO**. The server runs the Auto Reel pipeline (below) and opens the editor with the result; the

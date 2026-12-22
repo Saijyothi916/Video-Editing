@@ -133,17 +133,18 @@ def join_rows(a, b, on, kind="inner"):
     return cols, out, pairs
 
 
-def _draw_table(d, x, y, w, cols, rows, rh, u, key=None, key_a=0.0, row_a=None, row_col=None, title=None, accent=VIOLET):
+def _draw_table(d, x, y, w, cols, rows, rh, u, key=None, key_a=0.0, row_a=None, row_col=None, title=None, accent=VIOLET,
+                alpha=1.0):
     n = len(cols)
     cw = w / max(1, n)
     if title:
-        d.text((x, y - 34 * u), title, font=font("uib", 22 * u), fill=MUT)
-    d.rounded_rectangle([x, y, x + w, y + rh], int(10 * u), fill=(40, 43, 54, 255))
+        d.text((x, y - 34 * u), title, font=font("uib", 22 * u), fill=_a(MUT, alpha))
+    d.rounded_rectangle([x, y, x + w, y + rh], int(10 * u), fill=_a((40, 43, 54), alpha))
     for k, cname in enumerate(cols):
         if key is not None and k == key and key_a > 0:
             d.rounded_rectangle([x + k * cw + 2, y + 2, x + (k + 1) * cw - 2, y + rh * (len(rows) + 1) - 2], int(8 * u),
                                 outline=_a(AMBER, key_a), width=max(2, int(3 * u)), fill=_a(AMBER, 0.10 * key_a))
-        d.text((x + k * cw + 10 * u, y + rh / 2), str(cname)[:12], font=font("uib", 20 * u), fill=TXT, anchor="lm")
+        d.text((x + k * cw + 10 * u, y + rh / 2), str(cname)[:12], font=font("uib", 20 * u), fill=_a(TXT, alpha), anchor="lm")
     for i, r in enumerate(rows):
         a = 1.0 if row_a is None else row_a[i]
         if a <= 0:
@@ -179,12 +180,22 @@ def fx_sql_join(c, e):
     H = 110 * u + 40 * u + th + 70 * u + rh * (1 + len(res)) + 34 * u
     im, d = _card(W, H, accent)
     # query, typed
-    shown = query[: int(len(query) * _ph(p, 0.0, 0.22))]
-    d.rounded_rectangle([24 * u, 22 * u, W - 24 * u, 92 * u], int(14 * u), fill=(14, 15, 20, 255))
+    # the query, typed; split onto two lines (before JOIN / ON) when it is long
     qf = font("mono", 20 * u)
-    while qf.getlength(query) > W - 80 * u and qf.size > 10:
+    qlines = [query]
+    if qf.getlength(query) > W - 80 * u:
+        cut = max(query.find(" ON "), 0) or max(query.find(" JOIN "), 0)
+        qlines = [query[:cut].strip(), query[cut:].strip()] if cut else [query]
+    while max(qf.getlength(x) for x in qlines) > W - 80 * u and qf.size > 8:
         qf = font("mono", qf.size - 1)
-    d.text((40 * u, 57 * u), shown, font=qf, fill=_a(CYAN, 1), anchor="lm")
+    n_show = int(len(query) * _ph(p, 0.0, 0.22))
+    d.rounded_rectangle([24 * u, 22 * u, W - 24 * u, 92 * u], int(14 * u), fill=(14, 15, 20, 255))
+    used = 0
+    for k, ln in enumerate(qlines):
+        part = ln[: max(0, n_show - used)]
+        used += len(ln) + 1
+        yy = 57 * u if len(qlines) == 1 else (42 + k * 30) * u
+        d.text((40 * u, yy), part, font=qf, fill=_a(CYAN, 1), anchor="lm")
     # tables
     tw = (W - 72 * u) / 2
     ty = 150 * u
@@ -199,9 +210,10 @@ def fx_sql_join(c, e):
         if i is not None and j is not None and match > 0:
             colors_a[i] = colors_a[i] or PAIR[j % len(PAIR)]
             colors_b[j] = PAIR[j % len(PAIR)]
-    _draw_table(d, 24 * u, ty, tw * pa if pa < 1 else tw, a[0], a[1], rh, u, ka, key_a, [pa] * len(a[1]), colors_a, an)
+    if pa > 0:
+        _draw_table(d, 24 * u, ty, tw, a[0], a[1], rh, u, ka, key_a, [pa] * len(a[1]), colors_a, an, alpha=pa)
     if pb > 0:
-        _draw_table(d, 48 * u + tw, ty, tw, b[0], b[1], rh, u, kb, key_a, [pb] * len(b[1]), colors_b, bn)
+        _draw_table(d, 48 * u + tw, ty, tw, b[0], b[1], rh, u, kb, key_a, [pb] * len(b[1]), colors_b, bn, alpha=pb)
     # link lines between matching rows
     if match > 0:
         for i, j in pairs:

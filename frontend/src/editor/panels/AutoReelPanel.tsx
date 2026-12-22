@@ -9,7 +9,7 @@ import { Hint, Section, Segmented, Select, Toggle } from "../../ui/controls";
 type Amount = "none" | "few" | "some" | "lots";
 
 /** Record from the microphone; returns a File when stopped. */
-function useRecorder() {
+export function useRecorder() {
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const [on, setOn] = useState(false);
@@ -49,7 +49,7 @@ function useRecorder() {
 export default function AutoReelPanel() {
   const ed = useEditor();
   const { project: p, assets } = ed;
-  const videos = Object.values(assets).filter((a) => a.kind === "video" && !(a as any).voiceover);
+  const videos = Object.values(assets).filter((a) => a.kind === "video" && !(a as any).voiceover && !(a as any).generated);
   const sounds = Object.values(assets).filter((a) => a.kind === "audio" || (a.kind === "video" && a.hasAudio && !(a as any).voiceover));
   const firstClip = p.tracks.main.clips[0]?.assetId;
   const [videoFile, setVideoFile] = useState<File | null>(null);
