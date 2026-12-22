@@ -10,7 +10,7 @@ from app import jobs
 from app.assistant.ops import run_ops
 from app.assistant.sql_reel import plan_ads, plan_chat, plan_dashboard
 from app.render import workbench as wbm
-from app.render.screens import AdsScreen, ChatScreen, DashboardScreen, split_value, wrap_chars
+from app.render.screens import AdsScreen, ChatScreen, DashboardScreen, MobileChatScreen, split_value, wrap_chars
 from app.schema import DEFAULT_WORKBENCH, new_project
 from tests.test_sqlreel import sql_project  # noqa: F401  (module fixture)
 
@@ -87,7 +87,9 @@ def test_ads_rows_then_publish():
 
 @pytest.mark.parametrize("kind,args,planner,cls", [
     ("chat", CHAT, plan_chat, ChatScreen), ("dashboard", DASH, plan_dashboard, DashboardScreen),
-    ("ads", ADS, plan_ads, AdsScreen)])
+    ("ads", ADS, plan_ads, AdsScreen),
+    ("chat-mobile", {**CHAT, "screen": "chat-mobile", "theme": "black", "greeting": "Good afternoon",
+                     "suggestions": ["Create an image", "Write or edit"]}, plan_chat, MobileChatScreen)])
 def test_screen_draws_every_state(kind, args, planner, cls):
     w = words()
     total = w[-1]["end"] + 1

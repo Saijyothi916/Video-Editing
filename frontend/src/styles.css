@@ -396,3 +396,7 @@ button.linkish { background: none; border: none; padding: 0; color: var(--accent
 .applied .ar { display: flex; gap: 6px; align-items: center; font-size: 12px; }
 .applied .ar span { flex: 1; }
 @media (max-width: 720px) { .qe-grid { grid-template-columns: 1fr; } }
+.sfx-cat { margin-bottom: 8px; }
+.sfx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; }
+.sfx-item { display: flex; gap: 4px; }
+.sfx-item button:last-child { flex: 1; font-size: 12px; text-align: left; }

@@ -21,16 +21,17 @@ export const DEFAULT_EXTRAS = {
 };
 type Extras = typeof DEFAULT_EXTRAS;
 
-type ScreenKind = "sql" | "chat" | "dashboard" | "ads";
-const SCREENS: [ScreenKind, string][] = [["sql", "SQL Workbench"], ["chat", "AI chat"], ["dashboard", "Marketing dashboard"], ["ads", "Ads manager"]];
+type ScreenKind = "sql" | "chat" | "chat-mobile" | "dashboard" | "ads";
+const SCREENS: [ScreenKind, string][] = [["sql", "SQL Workbench"], ["chat", "AI chat (desktop window)"], ["chat-mobile", "AI chat (phone app)"], ["dashboard", "Marketing dashboard"], ["ads", "Ads manager"]];
 const SCREEN_HINT: Record<ScreenKind, string> = {
   sql: "A MySQL-Workbench-style screen: your query is typed in sync with your speech, then the real result appears.",
+  "chat-mobile": "A phone chat-app look (dark charcoal or black): greeting and suggestions, your prompt typed into the rounded input bar, then the answer. Generic: no product logo; type a greeting or placeholder of your own.",
   chat: "A generic AI-assistant chat: your prompt is typed while you say it, then the answer streams in and the phrases you mention get highlighted.",
   dashboard: "A generic marketing dashboard: KPI tiles count up, the line and bar charts draw in as you mention them, then an insight strip.",
   ads: "A generic ads-manager screen (no real product's logo or name): campaign rows switch on as you mention them, then Publish.",
 };
 const SCREEN_EXAMPLE = {
-  question: { sql: EXAMPLE.question, chat: "How do I grow on Instagram?", dashboard: "Is my Instagram growing?", ads: "Run your first Instagram ad" } as Record<ScreenKind, string>,
+  question: { sql: EXAMPLE.question, chat: "How do I grow on Instagram?", "chat-mobile": "How do I grow on Instagram?", dashboard: "Is my Instagram growing?", ads: "Run your first Instagram ad" } as Record<ScreenKind, string>,
   prompt: "Give me three simple tips to grow my Instagram",
   answer: "Here are three tips:\n1. Post consistently every single day.\n2. Use captions on every video.\n3. Reply to every comment in the first hour.",
   kpis: "Followers | 12.4K | +18%\nReach | 86,300 | +42%\nVideos posted | 30 | +9\nWatch time | 71% | -2%",
@@ -81,6 +82,10 @@ export default function SqlReelPanel() {
   const [question, setQuestion] = useState(wb.question || "");
   const [title, setTitle] = useState<string>(w.title && !["Screen", "MySQL Workbench"].includes(w.title) ? w.title : "");
   const [prompt, setPrompt] = useState<string>(w.prompt || "");
+  const [theme, setTheme] = useState<string>(w.theme || "charcoal");
+  const [greeting, setGreeting] = useState<string>(w.greeting || "");
+  const [placeholder, setPlaceholder] = useState<string>(w.placeholder || "");
+  const [suggestions, setSuggestions] = useState<string>((w.suggestions || []).join("\n"));
   const [answer, setAnswer] = useState<string>(w.answer || "");
   const [kpis, setKpis] = useState<string>(kpisText(w.kpis));
   const [chartLabel, setChartLabel] = useState<string>(w.chart?.label || "Instagram followers");
@@ -118,6 +123,8 @@ export default function SqlReelPanel() {
   const screenArgs = (): Record<string, unknown> => {
     const common = { screen, title: title.trim() || undefined };
     if (screen === "chat") return { ...common, prompt, answer };
+    if (screen === "chat-mobile") return { ...common, prompt, answer, theme, greeting: greeting.trim() || undefined,
+      placeholder: placeholder.trim() || undefined, suggestions: suggestions.split("\n").map((x) => x.trim()).filter(Boolean) };
     if (screen === "dashboard") {
       const c = parseChart(chart);
       return { ...common, kpis: parseKpis(kpis), insight,
@@ -127,7 +134,7 @@ export default function SqlReelPanel() {
     if (screen === "ads") return { ...common, campaigns: parseCampaigns(campaigns), ad: ad.headline.trim() ? ad : {} };
     return { ...common, tables, query };
   };
-  const ready = screen === "sql" ? !!query.trim() : screen === "chat" ? !!(prompt.trim() && answer.trim())
+  const ready = screen === "sql" ? !!query.trim() : (screen === "chat" || screen === "chat-mobile") ? !!(prompt.trim() && answer.trim())
     : screen === "dashboard" ? !!(parseKpis(kpis).length || parseChart(chart).values.length) : !!parseCampaigns(campaigns).length;
 
   const build = () => run("build", async () => {
@@ -168,8 +175,16 @@ export default function SqlReelPanel() {
         <Text label={screen === "sql" ? "Interview question (shown from frame 0, the thumbnail)" : "Hook question (shown from frame 0, the thumbnail)"}
           value={question} onChange={setQuestion} multiline placeholder={SCREEN_EXAMPLE.question[screen]} />
         {screen !== "sql" && <Text label="Window title (optional)" value={title} onChange={setTitle}
-          placeholder={{ chat: "AI Assistant", dashboard: "Campaign Dashboard", ads: "Ad Campaigns" }[screen]} />}
-        {screen === "chat" && <>
+          placeholder={({ chat: "AI Assistant", "chat-mobile": "(empty: no title)", dashboard: "Campaign Dashboard", ads: "Ad Campaigns" } as Record<string, string>)[screen]} />}
+        {screen === "chat-mobile" && <>
+          <Select label="Phone theme" value={theme} onChange={setTheme} options={[["charcoal", "Dark charcoal, white button"], ["black", "Black, blue button"]]} />
+          <Text label="Greeting before you type" value={greeting} onChange={setGreeting} placeholder="What can I help with?" />
+          <Text label="Input placeholder" value={placeholder} onChange={setPlaceholder} placeholder="Ask anything" />
+          <label className="field"><span className="lbl">Suggestion rows (one per line, optional)</span>
+            <textarea rows={2} value={suggestions} onChange={(e) => setSuggestions(e.target.value)} placeholder={"Create an image\nWrite or edit"} />
+          </label>
+        </>}
+        {(screen === "chat" || screen === "chat-mobile") && <>
           <Text label="Prompt you type" value={prompt} onChange={setPrompt} multiline placeholder={SCREEN_EXAMPLE.prompt} />
           <label className="field"><span className="lbl">Answer the assistant gives</span>
             <textarea className="mono-area" rows={6} value={answer} placeholder={SCREEN_EXAMPLE.answer} onChange={(e) => setAnswer(e.target.value)} data-testid="chat-answer" />
@@ -283,8 +298,8 @@ function EventEditor() {
   const setEv = (k: string, s: number | null) => update((pp: Project) => { (pp.workbench.events as any)[k] = s; }, `ev-${k}`);
   const kind = (p.workbench as any).screen || "sql";
   const rows = EVENTS.filter(([k]) => (k !== "challenge" || p.workbench.challenge) && ev[k] != null || k === "outro")
-    .map(([k, label]) => [k, k === "execute" ? ({ sql: label, chat: "Send the prompt", dashboard: label, ads: "Press Publish" } as any)[kind]
-      : kind === "chat" && k.startsWith("type_") ? label.replace("the query", "the prompt").replace("Query", "Prompt") : label] as [typeof k, string]);
+    .map(([k, label]) => [k, k === "execute" ? ({ sql: label, chat: "Send the prompt", "chat-mobile": "Send the prompt", dashboard: label, ads: "Press Publish" } as any)[kind]
+      : (kind === "chat" || kind === "chat-mobile") && k.startsWith("type_") ? label.replace("the query", "the prompt").replace("Query", "Prompt") : label] as [typeof k, string]);
   return (
     <div className="events">
       {rows.map(([k, label]) => {

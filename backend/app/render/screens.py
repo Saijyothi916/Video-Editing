@@ -221,6 +221,9 @@ class ChatScreen(_Screen):
                     if yy > y - 4:
                         ld.text((xx, yy), w, font=font(f, 36), fill=(226, 228, 234, 255))
                 img.alpha_composite(layer.crop((0, int(y), W0, int(y1))), (0, int(y)))
+        self._input(img, typed, caret, sent, pressed)
+
+    def _input(self, img, typed, caret, sent, pressed):
         # input box (bottom strip)
         d = ImageDraw.Draw(img)
         by0 = H0 - 132
@@ -441,6 +444,123 @@ class DashboardScreen(_Screen):
 
 
 SCREENS = {"chat": ChatScreen, "dashboard": DashboardScreen}
+
+
+# ---------------------------------------------------------------------------- AI chat, phone app look (generic)
+
+THEMES = {
+    # background, bubble, input fill, input outline, send button, send icon, muted text
+    "charcoal": ((27, 27, 27), (48, 48, 46), (33, 33, 33), (58, 58, 58), (245, 245, 245), (20, 20, 20), (140, 140, 140)),
+    "black": ((0, 0, 0), (38, 38, 40), (30, 30, 32), (62, 62, 66), (52, 120, 246), (255, 255, 255), (150, 150, 155)),
+}
+
+
+class MobileChatScreen(ChatScreen):
+    """The same prompt → answer timing as the AI chat, drawn like a phone chat app: round menu buttons, a
+    greeting with suggestion rows before you send, a rounded input bar with ＋, microphone and voice buttons.
+    Generic on purpose: no product logo or name unless you type one as the greeting or placeholder."""
+    default_title = ""
+
+    def __init__(self, project: dict, events: dict | None = None):
+        super().__init__(project, events)
+        th = THEMES.get(self.spec.get("theme") or "charcoal", THEMES["charcoal"])
+        self.bg, self.bubble, self.fill, self.outline, self.sendc, self.sendi, self.muted = th
+        self.light = False
+        self.fg = (238, 238, 238)
+
+    def _chrome(self, d, top: float):
+        d.rectangle([0, top, W0, H0], fill=self.bg)
+        btn = tuple(min(255, c + (-14 if self.light else 26)) for c in self.bg)
+        d.ellipse([28, top + 22, 112, top + 106], fill=btn)
+        for k, w in enumerate((36, 24)):
+            d.rounded_rectangle([50, top + 52 + k * 20, 50 + w, top + 57 + k * 20], 3, fill=self.fg)
+        d.ellipse([W0 - 112, top + 22, W0 - 28, top + 106], fill=btn)
+        d.arc([W0 - 92, top + 42, W0 - 48, top + 86], 30, 330, fill=self.fg, width=5)   # a "new chat" circle
+        title = self.spec.get("title")
+        if title and title not in ("MySQL Workbench", "Screen"):
+            d.text((W0 / 2, top + 64), title, font=font("Inter", 30, True), fill=self.fg, anchor="mm")
+
+    def body(self, img, d, top, area, st):
+        typed, caret, sent, pressed, thinking, n, hls = st[5:]
+        if not sent:
+            y0, y1 = area
+            cy = (y0 + y1) / 2 - 40
+            self._sparkle(d, W0 / 2, cy - 70, 34)
+            greet = self.spec.get("greeting") or "What can I help with?"
+            f = font("Playfair Display", 56, True)
+            while f.getlength(greet) > W0 - 120 and f.size > 30:
+                f = font("Playfair Display", f.size - 2, True)
+            d.text((W0 / 2, cy + 20), greet, font=f, fill=self.fg, anchor="mm")
+            sugg = self.spec.get("suggestions") or []
+            for k, sgt in enumerate(sugg[:3]):
+                yy = y1 - 40 - (len(sugg[:3]) - k) * 78
+                d.rounded_rectangle([60, yy + 18, 96, yy + 54], 8, outline=self.muted, width=3)
+                d.text((122, yy + 36), str(sgt)[:34], font=font("Inter", 32), fill=self.fg, anchor="lm")
+            self._input(img, typed, caret, sent, pressed)
+            return
+        # conversation: reuse the chat layout with this theme's colours
+        global ACCENT
+        keep = ACCENT
+        ACCENT = self.bubble
+        try:
+            super().body(img, d, top, area, st)
+        finally:
+            ACCENT = keep
+
+    def _sparkle(self, d, cx, cy, r):
+        pts = []
+        for k in range(8):   # a plain four-point sparkle (generic "AI" mark)
+            a = k * math.pi / 4 - math.pi / 2
+            rr = r if k % 2 == 0 else r * 0.28
+            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+        d.polygon(pts, fill=self.fg)
+
+    def _input(self, img, typed, caret, sent, pressed):
+        d = ImageDraw.Draw(img)
+        by0 = H0 - 140
+        d.rectangle([0, H0 - 160, W0, H0], fill=self.bg)
+        d.rounded_rectangle([24, by0, W0 - 24, by0 + 108], 54, fill=self.fill, outline=self.outline, width=2)
+        # ＋ button
+        pc = tuple(min(255, c + (-10 if self.light else 18)) for c in self.fill)
+        d.ellipse([40, by0 + 14, 120, by0 + 94], fill=pc)
+        d.rectangle([77, by0 + 34, 83, by0 + 74], fill=self.fg)
+        d.rectangle([60, by0 + 51, 100, by0 + 57], fill=self.fg)
+        txt = "" if sent else self.query[:typed]
+        f = font("Inter", 34)
+        x0 = 144
+        if txt:
+            shown = txt.replace("\n", " ")
+            while f.getlength(shown) > W0 - 400:
+                shown = shown[1:]
+            d.text((x0, by0 + 54), shown, font=f, fill=self.fg, anchor="lm")
+            cx = x0 + f.getlength(shown)
+        else:
+            d.text((x0, by0 + 54), self.spec.get("placeholder") or "Ask anything", font=f, fill=self.muted, anchor="lm")
+            cx = x0
+        if caret:
+            d.rectangle([cx + 3, by0 + 32, cx + 6, by0 + 76], fill=self.fg)
+        # microphone
+        mx = W0 - 196
+        d.ellipse([mx - 38, by0 + 16, mx + 38, by0 + 92], fill=pc)
+        d.rounded_rectangle([mx - 9, by0 + 30, mx + 9, by0 + 62], 9, outline=self.fg, width=4)
+        d.arc([mx - 17, by0 + 40, mx + 17, by0 + 72], 0, 180, fill=self.fg, width=4)
+        d.line([(mx, by0 + 72), (mx, by0 + 80)], fill=self.fg, width=4)
+        # send / voice button: waveform while empty, an arrow when there is text
+        sx = W0 - 92
+        on = pressed or (txt and not sent)
+        d.ellipse([sx - 42, by0 + 12, sx + 42, by0 + 96], fill=self.sendc)
+        if txt or pressed:
+            d.polygon([(sx, by0 + 30), (sx + 18, by0 + 52), (sx + 6, by0 + 52), (sx + 6, by0 + 78), (sx - 6, by0 + 78),
+                       (sx - 6, by0 + 52), (sx - 18, by0 + 52)], fill=self.sendi)
+        else:
+            for k, h in enumerate((10, 22, 32, 22, 10)):
+                x = sx - 24 + k * 12
+                d.rounded_rectangle([x - 2, by0 + 54 - h / 2, x + 2, by0 + 54 + h / 2], 2, fill=self.sendi)
+        if pressed and on:
+            d.ellipse([sx - 58, by0 - 4, sx + 58, by0 + 112], outline=self.sendc, width=4)
+
+
+SCREENS["chat-mobile"] = MobileChatScreen
 
 
 # ---------------------------------------------------------------------------- ads manager (generic)

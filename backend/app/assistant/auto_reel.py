@@ -285,7 +285,7 @@ STYLES = {
     "business": {"label": "Business promotional reel", "caption": "hype", "amount": "lots", "zooms": True, "music": "upbeat", "volume": 0.18},
     "story": {"label": "Instagram storytelling reel", "caption": "minimal", "amount": "few", "zooms": False, "music": "cinematic", "volume": 0.14},
     "dashboard": {"label": "Dashboard walkthrough", "caption": "subtitle", "amount": "few", "zooms": False, "music": "corporate", "volume": 0.1},
-    "podcast": {"label": "Podcast-style video", "caption": "subtitle", "amount": "none", "zooms": False, "music": None, "volume": 0.0},
+    "podcast": {"label": "Podcast-style video", "caption": "subtitle", "amount": "none", "zooms": False, "music": None, "volume": 0.0, "sfx": False},
     "ai-explainer": {"label": "AI-generated explainer video", "caption": "neon", "amount": "some", "zooms": True, "music": "upbeat", "volume": 0.13},
 }
 FORMATS = {"9:16": "9:16", "reel": "9:16", "shorts": "9:16", "16:9": "16:9", "youtube": "16:9", "1:1": "1:1", "4:5": "4:5"}
@@ -319,6 +319,36 @@ def add_music(ctx: Ctx, p: dict, mood: str, volume: float) -> dict:
     return p
 
 
+def add_animation_sounds(ctx: Ctx, p: dict, fx: list[dict]) -> dict:
+    """earshot sound effects in sync with the animations: a swoosh as a card slides in, a pop per checklist
+    tick, a stamp, a tap, a coin… (audio/sfx_library.py). Replaces the ones a previous run added."""
+    from ..audio import sfx_library as sl
+    p["tracks"]["audio"]["clips"] = [c for c in p["tracks"]["audio"]["clips"] if c.get("auto") != "auto_reel_sfx"]
+    n = 0
+    for f in fx:
+        name = sl.FX_SOUND.get(f["fx"])
+        if not name:
+            continue
+        times = [f["start"] + 0.05]
+        if f["fx"] == "todo" and (f.get("opts") or {}).get("ticks"):
+            times += [float(x) for x in str(f["opts"]["ticks"]).split("|") if x]
+        if f["fx"] == "tap" and (f.get("opts") or {}).get("at"):
+            times = [float(f["opts"]["at"])]
+        try:
+            a = sl.ensure_asset(ctx.pid, name)
+            tick = sl.ensure_asset(ctx.pid, "tick") if f["fx"] == "todo" else None
+        except Exception as e:  # a missing sound never stops the edit
+            ctx.log.append(f"Sound effect skipped: {e}")
+            continue
+        for k, t in enumerate(times):
+            p["tracks"]["audio"]["clips"].append(sl.clip(tick if (tick and k) else a, t, auto="auto_reel_sfx"))
+            n += 1
+    if n:
+        p["assets"] = storage.load_assets(ctx.pid)
+        ctx.log.append(f"Sound effects: {n}, in sync with the animations (earshot)")
+    return p
+
+
 @op("auto_reel", "Auto Reel: video(s) (+ optional separate voice audio, script, instruction) → Reel with captions, natural "
     "enhance, Reel voice, music, and animations chosen from what you say (SQL and marketing explainer cards included).",
     {"video": "video asset id (default: the first clip on the timeline)", "videos": "several video asset ids, in order",
@@ -326,11 +356,11 @@ def add_music(ctx: Ctx, p: dict, mood: str, volume: float) -> dict:
      "prompt": "what you want, in plain words (optional)", "edit_style": f"one of {list(STYLES)}",
      "style": "caption style or 'auto'", "language": "auto, en or te", "amount": "animations: none, few, some, lots or 'auto'",
      "format": "9:16, 16:9, 1:1 or 4:5", "music": "auto, none, or a mood: calm, upbeat, corporate, cinematic, warm",
-     "cut_pauses": "remove long pauses (default true)"})
+     "cut_pauses": "remove long pauses (default true)", "sfx": "sound effects on the animations (default: the style's)"})
 def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = None, script: str | None = None,
               prompt: str | None = None, style: str = "auto", language: str = "auto", amount: str = "auto",
               cut_pauses: bool = True, model: str | None = None, edit_style: str = "educational",
-              videos: list | None = None, format: str = "9:16", music: str = "auto") -> dict:
+              videos: list | None = None, format: str = "9:16", music: str = "auto", sfx: bool | None = None) -> dict:
     from . import reel_ops
     from .planner import plan as plan_prompt
     from .ops import OPS
@@ -445,6 +475,11 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
         ctx.log.append("Animations: " + ", ".join(f"{f['fx']} at {f['start']:.1f}s" for f in fx))
     elif amount != "none":
         ctx.log.append("No animations added (no speech found to place them on)")
+    if sfx is None:
+        sfx = sty.get("sfx", True)
+    if prompt and re.search(r"\bno (sound effects|sfx)\b|without (sound effects|sfx)", prompt.lower()):
+        sfx = False
+    p = add_animation_sounds(ctx, p, fx if sfx else [])
     if words and zooms and amount in ("some", "lots"):
         p = zoom_on_keywords(ctx, p, every=9.0 if amount == "some" else 6.0)
     p = add_transitions(ctx, p, type="fade", jump_cuts=True)
@@ -500,5 +535,7 @@ def replan_animations(ctx: Ctx, p: dict, amount: str = "some", edit_style: str =
         item["auto"], item["alts"] = "auto_reel", f.get("alts") or []
         keep.append(item)
     p["tracks"]["fx"]["items"] = keep
+    if any(c.get("auto") == "auto_reel_sfx" for c in p["tracks"]["audio"]["clips"]):
+        p = add_animation_sounds(ctx, p, [x for x in keep if x.get("auto") == "auto_reel"])
     ctx.log.append(f"Animations chosen again: {len(fx)}" + (": " + ", ".join(f["fx"] for f in fx) if fx else ""))
     return p

@@ -100,6 +100,7 @@ def catalog():
         "ops": describe_ops(),
         "fx": __import__("app.fx.catalog", fromlist=["catalog"]).catalog(),
         "animations": __import__("app.anims.render", fromlist=["catalog"]).catalog(),
+        "sfx": __import__("app.audio.sfx_library", fromlist=["catalog"]).catalog(),
         "editStyles": {k: {kk: vv for kk, vv in v.items() if kk != "kinds"} for k, v in
                        __import__("app.assistant.auto_reel", fromlist=["STYLES"]).STYLES.items()},
         "defaults": {"clip": schema.DEFAULT_CLIP, "overlay": schema.DEFAULT_OVERLAY_CLIP,
@@ -176,6 +177,25 @@ def voice_prompt(file: UploadFile = File(...)):
             return vp(str(path))
         except Exception as e:
             raise HTTPException(400, f"Could not hear that recording: {str(e)[-200:]}")
+
+
+@app.get("/api/sfx/{name}.ogg")
+def sfx_preview(name: str):
+    from .audio.sfx_library import DIR, SFX
+    if name not in SFX or not (DIR / f"{name}.ogg").is_file():
+        raise HTTPException(404, "No such sound")
+    return FileResponse(DIR / f"{name}.ogg", media_type="audio/ogg")
+
+
+@app.post("/api/projects/{pid}/sfx")
+def sfx_add(pid: str, body: dict = Body(...)):
+    """Import a bundled sound effect into the project (once) and return its asset."""
+    from .audio.sfx_library import ensure_asset
+    _project_or_404(pid)
+    try:
+        return {"asset": ensure_asset(pid, str(body.get("name") or ""))}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/projects/{pid}/assets")

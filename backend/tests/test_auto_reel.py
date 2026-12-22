@@ -207,6 +207,10 @@ def test_meta_ads_lesson_gets_structure_objective_location(media):  # TEST 3
     assert {"ads-structure", "ads-objective", "ads-location"} <= set(fx), log
     assert fx["ads-objective"]["opts"]["selected"] == "Leads"
     assert fx["ads-location"]["opts"]["level"] == "city"
+    sfx = [c for c in p["tracks"]["audio"]["clips"] if c.get("role") == "sfx"]
+    assert len(sfx) >= 3 and all(not c["duck"] for c in sfx), log            # earshot sounds on the cards
+    starts = {round(c["start"], 2) for c in sfx}
+    assert all(any(abs(s - (x["start"] + 0.05)) < 0.02 for s in starts) for x in fx.values() if x["fx"].startswith("ads-"))
     x = fx["ads-location"]
     p["assets"] = storage.load_assets(p["id"])
     t = x["start"] + x["duration"] * 0.8
@@ -237,3 +241,18 @@ def test_telugu_subtitles_stay_in_telugu_script(media):  # TEST 4
     assert ws[-1]["end"] <= total_duration(p) + 0.05
     assert "".join(w["text"] for w in ws).replace(" ", "") in "".join(SQL_SCRIPT).replace(" ", "").replace(",", "").replace(".", "") or \
         all(any(w["text"].strip(",.?") in ln for ln in SQL_SCRIPT) for w in ws)   # your exact words, nothing invented
+
+
+def test_sound_effect_library():
+    from app.audio import sfx_library as sl
+    cat = sl.catalog()
+    assert len(cat) >= 20 and all((sl.DIR / f"{x['name']}.ogg").is_file() for x in cat)
+    assert set(sl.FX_SOUND.values()) <= {x["name"] for x in cat}
+    p = storage.create_project("sfx", "9:16")
+    a = sl.ensure_asset(p["id"], "pop")
+    assert a["status"] == "ready" and a["hasAudio"] and 0.05 < a["duration"] < 2
+    assert sl.ensure_asset(p["id"], "pop")["id"] == a["id"]   # imported once
+    c = sl.clip(a, 1.5)
+    assert c["role"] == "sfx" and c["start"] == 1.5 and not c["duck"]
+    with pytest.raises(ValueError):
+        sl.ensure_asset(p["id"], "nope")

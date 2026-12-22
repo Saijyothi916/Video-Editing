@@ -1,4 +1,5 @@
-import { useEditor } from "../../state/store";
+import { useState } from "react";
+import { newId, useEditor } from "../../state/store";
 import { Hint, Section, Segmented, Slider, Toggle } from "../../ui/controls";
 
 const BANDS = ["80 Hz", "250 Hz", "1 kHz", "4 kHz", "10 kHz"];
@@ -48,6 +49,7 @@ export default function AudioPanel() {
           onChange={(x) => update((pp) => { pp.audio.duckAmount = x; }, "duck")} />
         <Hint>Add music from Media (＋ Music). Each music clip's level and fades are in the right panel; music dips automatically while you speak (sidechain compression).</Hint>
       </Section>
+      <SoundEffects />
       <Section title="Pauses">
         <button className="primary wide" disabled={!has} onClick={async () => {
           try {
@@ -58,5 +60,48 @@ export default function AudioPanel() {
         <Hint>Finds quiet stretches longer than 0.45 s (threshold adapts to your recording) and cuts them, keeping a little breathing room. Captions stay in sync.</Hint>
       </Section>
     </div>
+  );
+}
+
+/** The bundled earshot sound effects: listen, then add at the playhead. */
+function SoundEffects() {
+  const ed = useEditor();
+  const list = ((ed.catalog as any).sfx || []) as { name: string; label: string; category: string; volume: number }[];
+  const [busy, setBusy] = useState<string | null>(null);
+  const cats = [...new Set(list.map((x) => x.category))];
+  const add = async (name: string, volume: number) => {
+    setBusy(name);
+    try {
+      const r = await fetch(`/api/projects/${ed.project.id}/sfx`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || r.statusText);
+      await ed.refreshAssets();
+      const a = j.asset;
+      ed.update((pp) => {
+        pp.tracks.audio.clips.push({ id: newId("a_"), assetId: a.id, start: +ed.time.toFixed(2), in: 0, out: a.duration,
+          volume, fadeIn: 0, fadeOut: 0.05, duck: false, role: "sfx" });
+      });
+      ed.toast(`Added ${name} at ${ed.time.toFixed(1)}s`, "ok");
+    } catch (e) { ed.toast((e as Error).message, "error"); } finally { setBusy(null); }
+  };
+  if (!list.length) return null;
+  return (
+    <Section title={`Sound effects (${list.length})`}>
+      {cats.map((c) => (
+        <div key={c} className="sfx-cat">
+          <span className="lbl">{c}</span>
+          <div className="sfx-grid">
+            {list.filter((x) => x.category === c).map((x) => (
+              <div key={x.name} className="sfx-item">
+                <button className="icon" title="Listen" onClick={() => new Audio(`/api/sfx/${x.name}.ogg`).play()}>▶</button>
+                <button onClick={() => add(x.name, x.volume)} disabled={!!busy} data-testid={`sfx-${x.name}`}>
+                  {busy === x.name ? "Adding…" : `＋ ${x.label}`}</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      <Hint>Adds the sound at the playhead on the audio track (it is not ducked). Auto Reel places these by itself in sync with each animation. Sounds made with earshot (MIT).</Hint>
+    </Section>
   );
 }

@@ -81,6 +81,18 @@ and nothing is ever published or spent.
 **Music**: `audio/music.py` synthesises an original bed (calm, upbeat, corporate, cinematic, warm), ported from
 the Meta Ads reel's underscore; it is royalty-free by construction and ducked under the voice.
 
+**Sound effects** (`audio/sfx_library.py`, `backend/app/assets/sfx`): 24 sounds rendered with
+[earshot](https://github.com/Leonxlnx/earshot) (MIT, by Leon Lin; credits in `assets/sfx/CREDITS.md`): whoosh,
+swoosh, swipe, riser, glitch, pop, click, tap, tick, typing, message sent, notification, ding, error, camera
+shutter, success chime, sparkle, impact, stamp, drum roll, bell, coin, cash register, boing. Auto Reel puts them
+on the animations (a swoosh as a card slides in, a pop and ticks on a checklist, a stamp, a tap on Follow, a coin
+on ROAS…); the Audio tab lists them all to preview and add at the playhead. Not ducked under the voice.
+
+**Phone chat-app screen** (Explainer tab → "AI chat (phone app)"): the AI chat timing drawn like a phone chat
+app: round menu buttons, a greeting and suggestion rows, a rounded input bar with ＋, microphone and voice
+button, dark charcoal or black theme. Generic: no product logo or name; the greeting and placeholder are yours.
+For the real Claude or ChatGPT app, screen-record it and put the recording on the overlay track.
+
 **Effect controls**: every effect has opacity and speed; explainer cards also take x, y, size and accent colour.
 The FX library is grouped into categories (animated text, 3D and floating, glassmorphism, UI and dashboards,
 camera moves, SQL explainers, marketing and ads, data visualisation, …).

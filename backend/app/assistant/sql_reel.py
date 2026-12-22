@@ -409,7 +409,8 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
              extras: dict | None = None, screen: str | None = None, prompt: str | None = None,
              answer: str | None = None, title: str | None = None, kpis: list | None = None, chart: dict | None = None,
              bars: dict | None = None, insight: str | None = None, campaigns: list | None = None,
-             ad: dict | None = None) -> dict:
+             ad: dict | None = None, theme: str | None = None, greeting: str | None = None,
+             placeholder: str | None = None, suggestions: list | None = None) -> dict:
     if not p["tracks"]["main"]["clips"]:
         raise ValueError("Add your recording to the timeline first.")
     old = p.get("workbench") or {}
@@ -429,7 +430,8 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
         wb["screen"] = screen
     kind = wb.get("screen") or "sql"
     for k, v in (("prompt", prompt), ("answer", answer), ("kpis", kpis), ("chart", chart), ("bars", bars),
-                 ("insight", insight), ("campaigns", campaigns), ("ad", ad)):
+                 ("insight", insight), ("campaigns", campaigns), ("ad", ad), ("theme", theme), ("greeting", greeting),
+                 ("placeholder", placeholder), ("suggestions", suggestions)):
         if v is not None:
             wb[k] = v
     if title is not None:
@@ -440,7 +442,7 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
         wb["result"] = run_query(wb["tables"], wb["query"])
         ctx.log.append(f"Ran the query on the example tables: {len(wb['result']['rows'])} row(s)"
                        if not wb["result"]["error"] else f"The query failed on the example tables: {wb['result']['error']}")
-    elif kind == "chat":
+    elif kind in ("chat", "chat-mobile"):
         if not (wb.get("prompt") or "").strip() or not (wb.get("answer") or "").strip():
             raise ValueError("Write the prompt you type and the answer the assistant gives.")
     elif kind == "dashboard":
@@ -499,7 +501,7 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
     words = reel_ops.timing_words(p) + [dict(w, src="script") for w in map_words(p)]
     words.sort(key=lambda w: w["start"])
     total = total_duration(p)
-    planner = {"sql": plan_events, "chat": plan_chat, "dashboard": plan_dashboard, "ads": plan_ads}[kind]
+    planner = {"sql": plan_events, "chat": plan_chat, "chat-mobile": plan_chat, "dashboard": plan_dashboard, "ads": plan_ads}[kind]
     ev = planner(words, wb, (p.get("script") or {}).get("lines"), total)
 
     # 5. outro: split at the outro moment, face full screen with a slow push-in
@@ -535,7 +537,7 @@ def sql_reel(ctx: Ctx, p: dict, question: str = "", tables: list | None = None, 
     if kind == "sql":
         ctx.log.append(f"Workbench timed to your speech: {len(wb['tables'])} table(s), query typed "
                        f"{ev['type_start']:.1f}–{ev['type_end']:.1f}s, {n_hl} keyword explanation(s), Execute at {ev['execute']:.1f}s")
-    elif kind == "chat":
+    elif kind in ("chat", "chat-mobile"):
         ctx.log.append(f"AI chat timed to your speech: prompt typed {ev['type_start']:.1f}–{ev['type_end']:.1f}s, sent at "
                        f"{ev['execute']:.1f}s, answer streams until {ev['answer_end']:.1f}s, {len(ev['highlights'])} phrase highlight(s)")
     else:
