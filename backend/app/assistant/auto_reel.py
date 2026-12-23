@@ -351,6 +351,34 @@ STYLE_WORDS = [  # first match wins
 TELUGU = re.compile(r"[\u0C00-\u0C7F]")
 
 
+SCRIPT_MARK = re.compile(r"^\s*(script|captions?|lyrics|text|స్క్రిప్ట్)\s*[:：]\s*(.*)$", re.I)
+INSTR_MARK = re.compile(r"^\s*(instructions?|prompt|style|note)\s*[:：]\s*(.*)$", re.I)
+INSTR_START = re.compile(r"\s*(please\s+)?(make|create|edit|add|give|turn|convert|cut|remove|use|i want|i need|can you)\b", re.I)
+
+
+def split_text(text: str) -> tuple[str, str]:
+    """(instructions, script) from the one box. A line "Script:" (or "---") starts the script; lines marked
+    "Instructions:" are instructions; otherwise leading instruction-like lines before 3+ script lines are split off."""
+    lines = (text or "").splitlines()
+    for i, ln in enumerate(lines):
+        m = SCRIPT_MARK.match(ln)
+        if m or ln.strip() in ("---", "___", "***"):
+            before = "\n".join(lines[:i]).strip()
+            after = "\n".join(([m.group(2)] if m and m.group(2).strip() else []) + lines[i + 1:]).strip()
+            before = "\n".join((INSTR_MARK.match(x).group(2) if INSTR_MARK.match(x) else x) for x in before.splitlines())
+            return before.strip(), after
+    instr, rest = [], []
+    for ln in lines:
+        m = INSTR_MARK.match(ln)
+        (instr if m else rest).append(m.group(2) if m else ln)
+    if instr:
+        return "\n".join(instr).strip(), "\n".join(rest).strip()
+    body = [x for x in lines if x.strip()]
+    if len(body) >= 4 and INSTR_START.match(body[0]) and not TELUGU.search(body[0]):
+        return body[0].strip(), "\n".join(body[1:]).strip()
+    return "", (text or "").strip()
+
+
 def infer_settings(text: str) -> dict:
     """Style, language, format and whether the text is a script, from whatever was typed."""
     t = " " + (text or "").lower() + " "
@@ -365,8 +393,11 @@ def infer_settings(text: str) -> dict:
     sentences = len(re.findall(r"[.!?।](\s|$)", text or ""))
     is_script = bool(TELUGU.search(text or "")) or ((len(lines) >= 3 or n >= 30 or sentences >= 3)
                                                     and not (instruction and len(lines) < 3))
-    return {"edit_style": style, "language": language, "format": fmt, "is_script": is_script,
-            "label": STYLES[style]["label"]}
+    instr, scr = split_text(text)
+    has_split = bool(instr) and bool(scr)
+    return {"edit_style": style, "language": language, "format": fmt, "is_script": is_script or has_split,
+            "label": STYLES[style]["label"], "instructions": instr if has_split else ("" if is_script else (text or "").strip()),
+            "script_lines": len([x for x in (scr if (has_split or is_script) else "").splitlines() if x.strip()])}
 
 
 def _script_lines(text: str) -> list[str]:
@@ -623,8 +654,12 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
                                        ("isometric", ("isometric",)), ("stop-motion", ("stop motion", "stop-motion")),
                                        ("3d-object", ("3d object", "3d product", "product spin")), ("photo", ("realistic", "photo"))
                                        ) if any(x in lt for x in keys)), None)
-    if script in (None, "") and prompt and guess["is_script"]:   # the one box held a script, not an instruction
-        script, prompt = prompt, None
+    if script in (None, "") and prompt:
+        instr, scr = split_text(prompt)
+        if instr and scr:                       # "instructions … Script: …" in the one box
+            prompt, script = instr, scr
+        elif guess["is_script"]:                # the one box held a script, not an instruction
+            script, prompt = prompt, None
     if edit_style in (None, "", "auto"):
         edit_style = guess["edit_style"]
     if format in (None, "", "auto"):
@@ -671,7 +706,7 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
         if not text:
             raise ValueError("Attach your video (or voice), or paste the script / text you want in the video.")
         return _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1, ai_visuals,
-                                  ai_video, look)
+                                  ai_video, look, style)
     if not ids:
         raise ValueError("Attach a video to go with the voice recording (or paste text for a text video).")
     vs = [_wait_ready(ctx, x) for x in ids]
@@ -789,11 +824,12 @@ def auto_reel(ctx: Ctx, p: dict, video: str | None = None, audio: str | None = N
 
 
 def _finish_text_video(ctx, p, text, format, sty, edit_style, amount, music, sfx, span, p0, p1, ai_visuals="auto",
-                       ai_video="off", look=None):
+                       ai_video="off", look=None, caption_style=None):
     ctx.p0, ctx.p1 = span(0.0, 0.4)
     p = set_aspect(ctx, p, aspect=FORMATS.get(str(format), "9:16"))
     p = text_video(ctx, p, text, FORMATS.get(str(format), "9:16"))
-    cap = "telugu-pop" if p["captions"]["language"] == "te" else sty["caption"]
+    cap = caption_style if caption_style not in (None, "", "auto") else (
+        "telugu-pop" if p["captions"]["language"] == "te" else sty["caption"])
     p = set_caption_style(ctx, p, cap)
     st = p["captions"]["style"]   # the text is the content here: big, two lines, a short phrase at a time
     st.update(position=0.3, size=max(84, round(float(st.get("size") or 70) * 1.5)), maxWords=6, maxChars=22, lines=2)

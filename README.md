@@ -59,7 +59,8 @@ once on first use.
 
 ### Home screen: one box, one ▶ START
 
-Type what you want, paste your script, or both; attach your video and/or voice with ＋ (or speak with 🎤);
+Type what you want, paste your script, or both (instructions first, then a line `Script:` and your full script
+from start to end, one caption line per line; `[card]` / `[challenge]` / `[outro]` tags and `*word*` highlights work); attach your video and/or voice with ＋ (or speak with 🎤);
 press **▶ START**. The studio works out the editing style, language (Telugu script → Telugu) and format
 (“youtube” → 16:9, “square” → 1:1) from the text and shows them as chips (**change** to override). Text that
 reads like a script (3+ lines, 3+ sentences, 30+ words, or Telugu) becomes the exact words on screen; a short

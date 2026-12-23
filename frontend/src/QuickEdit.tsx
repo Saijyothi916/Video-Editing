@@ -6,7 +6,7 @@ import { api, upload, waitJob } from "./api";
 import { useRecorder } from "./editor/panels/AutoReelPanel";
 import type { Catalog, Project } from "./types";
 
-type Guess = { edit_style: string; language: string; format: string; is_script: boolean; label: string };
+type Guess = { edit_style: string; language: string; format: string; is_script: boolean; label: string; instructions?: string; script_lines?: number };
 const FORMATS: Record<string, string> = { "9:16": "Reel 1080×1920", "16:9": "YouTube 1920×1080", "1:1": "Square", "4:5": "Portrait 1080×1350" };
 const LANGS: Record<string, string> = { auto: "Language: detect", en: "English", te: "Telugu (తెలుగు)" };
 
@@ -96,7 +96,7 @@ export default function QuickEdit({ catalog, health }: { catalog: Catalog; healt
       <h1>What are we making today?</h1>
       <div className="sb-box">
         <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={busy} data-testid="sb-text" rows={5}
-          placeholder={"Type what you want, or paste your script.\ne.g. “SQL JOIN reel in Telugu, energetic, neon captions”\nor paste your full script (Telugu or English). Attach your video with ＋."} />
+          placeholder={"Type what you want, then your script under a line “Script:”. For example:\n\nEnergetic SQL reel, neon captions, Telugu\nScript:\n[card] SQL interview lo ee question adugutaru!\nఈ రోజు మనం GROUP BY నేర్చుకుందాం.\n[outro] Comment your answer!\n\nAttach your video and/or voice with ＋."} />
         {files.length > 0 && (
           <div className="sb-files">
             {files.map((f) => (
@@ -119,7 +119,8 @@ export default function QuickEdit({ catalog, health }: { catalog: Catalog; healt
         <span className="chip on">{styles[style]?.label || style}</span>
         <span className="chip">{LANGS[language] || language}</span>
         <span className="chip">{FORMATS[format] || format}</span>
-        <span className="chip">{guess?.is_script ? "Your text = the words on screen" : text.trim() ? "Your text = instructions" : "Captions from your speech"}</span>
+        {guess?.instructions ? <span className="chip" title={guess.instructions}>📝 Instructions: “{guess.instructions.slice(0, 40)}{guess.instructions.length > 40 ? "…" : ""}”</span> : null}
+        <span className="chip" data-testid="sb-script-chip">{guess?.is_script ? `📜 Script: ${guess.script_lines || 0} line(s) = exact words on screen` : "📜 Subtitles from your speech"}</span>
         {ai && ai.provider !== "off" && (
           <button className={`chip ${online ? "on" : ""}`} onClick={() => setOnline((x) => !x)} disabled={busy} title={ai.note}
             data-testid="sb-online">🌐 Online AI pictures: {online ? ({ gemini: "Gemini", openai: "OpenAI", pollinations: "free" } as Record<string, string>)[ai.provider] : "off"}</button>

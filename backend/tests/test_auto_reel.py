@@ -298,3 +298,25 @@ def test_short_instruction_without_footage_asks_for_it():
     p = storage.create_project("nothing", "9:16")
     with pytest.raises(ValueError, match="Attach"):
         jobs.run_inline(run_ops, p["id"], storage.full_project(p["id"]), [{"op": "auto_reel", "args": {"prompt": "make it nice"}}])
+
+
+def test_one_box_splits_instructions_from_script():
+    from app.assistant.auto_reel import split_text
+    t = "Energetic SQL reel, neon captions\nScript:\n[card] Hook line\nFirst spoken line.\nSecond spoken line."
+    assert split_text(t) == ("Energetic SQL reel, neon captions", "[card] Hook line\nFirst spoken line.\nSecond spoken line.")
+    assert split_text("Instructions: neon captions\nLine one.\nLine two.") == ("neon captions", "Line one.\nLine two.")
+    assert split_text("make it energetic\nOne.\nTwo.\nThree.") == ("make it energetic", "One.\nTwo.\nThree.")
+    assert split_text("make it nice")[0] == ""
+    s = infer_settings(t)
+    assert s["instructions"].startswith("Energetic") and s["script_lines"] == 3 and s["edit_style"] == "sql"
+
+
+def test_instruction_line_never_reaches_the_screen():
+    p = storage.create_project("split", "9:16")
+    text = ("Use neon captions please\nScript:\nSQL joins in one minute.\nAn inner join keeps the rows that match.\n"
+            "A left join keeps every row from the left table.")
+    r = jobs.run_inline(run_ops, p["id"], storage.full_project(p["id"]), [{"op": "auto_reel", "args": {"prompt": text}}])
+    q = r["project"]
+    shown = " ".join(w["text"] for w in map_words(q)).lower()
+    assert "neon" not in shown and "please" not in shown and "inner join keeps" in shown
+    assert q["captions"]["style"]["preset"] == "neon" or "neon" in " ".join(r["log"]).lower()
